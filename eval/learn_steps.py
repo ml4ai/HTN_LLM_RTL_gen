@@ -133,12 +133,15 @@ class Problem:
             tied = {x for part in parts if all(isinstance(x, str) for x in part) for x in part[1:]}
             if set(params) - tied:
                 self.free.add(name)
+        # Each task's methods, for task_may_hold.
+        self.methods = lg.method_forms(self.domain_text)
 
     def plan(self, steps):
         """The primitive plan the steps come to, or None."""
         key = tuple((n, tuple(a)) for n, a in steps)
         if key not in self._plans:
-            self._plans[key] = lf.plan(self.domain_path, lg.with_steps(self.compiled, list(steps)))[0]
+            # A planner left running (lf.plan_fast): the same plan, with no process started (HRL_notes.md 9.3).
+            self._plans[key] = lf.plan_fast(self.domain_path, lg.with_steps(self.compiled, list(steps)))
         return self._plans[key]
 
     def state(self, plan):
@@ -162,6 +165,50 @@ class Problem:
                     return False
             elif len(part) == 2 and part[0] == "not" and all(isinstance(x, str) for x in part[1]):
                 if tuple(bind.get(x, x) for x in part[1]) in state:
+                    return False
+        return True
+
+    def task_may_hold(self, state, name, args):
+        """Could some method of this task apply in `state`? A method applies
+        only if its precondition holds where the task starts, which is
+        `state`, since the task is the last step. Only its plain facts and
+        their plain negations are judged, its other variables matched to
+        facts of `state`; anything else (or, exists) is left to the planner.
+        So this only ever spares the planner a task none of whose methods
+        could apply: the menu is the same (HRL_notes.md 9.6, item 16)."""
+        for params, task_args, pre in self.methods.get(name, []):
+            bind = {}
+            if not all(bind.setdefault(x, v) == v if x.startswith("?") else x == v
+                       for x, v in zip(task_args, args)):
+                continue
+            parts = pre[1:] if pre[:1] == ["and"] else ([pre] if pre else [])
+            atoms = [q for q in parts if q and all(isinstance(x, str) for x in q)]
+            negs = [q[1] for q in parts if len(q) == 2 and q[0] == "not" and isinstance(q[1], list)
+                    and q[1] and all(isinstance(x, str) for x in q[1])]
+            if any(self._negs_hold(full, negs, state) for full in self._match(bind, atoms, state)):
+                return True
+        return False
+
+    def _match(self, bind, atoms, state):
+        """Bindings that match every atom to a fact of `state`."""
+        if not atoms:
+            yield bind
+            return
+        a, rest = atoms[0], atoms[1:]
+        for fact in state:
+            if fact[0] != a[0] or len(fact) != len(a):
+                continue
+            b = dict(bind)
+            if all(b.setdefault(x, v) == v if x.startswith("?") else x == v for x, v in zip(a[1:], fact[1:])):
+                yield from self._match(b, rest, state)
+
+    @staticmethod
+    def _negs_hold(bind, negs, state):
+        """No negated atom, once fully bound, is a fact of `state`; one with an
+        unbound variable is left to the planner."""
+        for q in negs:
+            if all(not x.startswith("?") or x in bind for x in q[1:]):
+                if tuple(bind.get(x, x) for x in q) in state:
                     return False
         return True
 
@@ -205,7 +252,7 @@ class Problem:
             if size == 0 or size > 4000:
                 continue
             for args in itertools.product(*pools):
-                if kind == "task" or self.holds(state, name, args):
+                if self.task_may_hold(state, name, args) if kind == "task" else self.holds(state, name, args):
                     candidates.append((name, list(args)))
         with ThreadPoolExecutor(8) as pool:
             plans = list(pool.map(lambda c: self.plan(list(done) + [c]), candidates))
@@ -1067,11 +1114,14 @@ def cmd_check(args, cfg, tools):
 
 
 def build_lists(problems, train, keys, base, cfg, tools, policy="model", runs=1, phases=False, starts=None,
-                scorer=None, weight=0.0):
+                scorer=None, weight=0.0, judge=True):
     """Build lists by choosing from menus: one for each key (problem
     index, run, ...), from the steps in `starts` (default none), until a step
     writes endmodule or the list cannot go on. Returns the lists, their
-    verdicts, and the trail, outline and phase of each.
+    verdicts, and the trail, outline and phase of each. With judge=False, as
+    at evaluation (HRL_notes.md 4.1), a list that writes endmodule is only
+    recorded as finished: nothing simulates it here, and the harness judges
+    its module afterwards.
 
     Who chooses (`policy`):
       model     the model's sampled reply. Lists at the same point share one
@@ -1191,7 +1241,8 @@ def build_lists(problems, train, keys, base, cfg, tools, policy="model", runs=1,
                     done[k] = done[k] + [entry["step"]]
                     phase_of[k].append(phase[k])
                     if entry["closes"]:
-                        verdicts[k] = finish(problems[g[0]], done[k], tools)
+                        verdicts[k] = finish(problems[g[0]], done[k], tools) if judge else \
+                            {"steps": len(done[k]), "stage": "finished"}
         print(f"turn {turn}: {len(active)} lists building, {len(verdicts)} finished "
               f"({sum(v['stage'] == 'pass' for v in verdicts.values())} pass)", flush=True)
     return done, verdicts, trail, outline, phase_of

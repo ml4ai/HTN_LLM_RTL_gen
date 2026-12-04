@@ -102,6 +102,22 @@ def action_forms(domain_text):
     return out
 
 
+def method_forms(domain_text):
+    """{task: [(the method's parameter names, the task's arguments as the
+    method names them, the method's precondition)]}, the precondition as a
+    nested list."""
+    out = {}
+    for start, end, kind, name in lf.top_forms(domain_text):
+        if kind != ":method":
+            continue
+        form = problem_compiler.parse_sexpr(domain_text[start:end])
+        part = {form[i]: form[i + 1] for i in range(2, len(form) - 1, 2)}
+        task = part[":task"]
+        params = [x for x, _ in typed(part.get(":parameters", []))]
+        out.setdefault(task[0], []).append((params, task[1:], part.get(":precondition", [])))
+    return out
+
+
 def unmet(domain_text, facts, plan, name, args):
     """Which parts of an action's precondition do not hold after `plan`, as
     far as that can be told without the planner: the plain facts it needs
