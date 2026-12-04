@@ -42,6 +42,7 @@ int main(int argc, char* argv[]) {
   bool graph = false;
   std::string graph_file = "";
   std::string graph_colour = "top";
+  bool serve = false;
   try {
     po::options_description desc("Allowed options");
     desc.add_options()
@@ -62,6 +63,7 @@ int main(int argc, char* argv[]) {
       ("graph,g",po::bool_switch()->default_value(false),"Draws the task hierarchy behind the returned plan, default = false")
       ("graph_file,f",po::value<std::string>(), "File for the graph (string); its extension picks the format: .png, .svg (with a tooltip per node), .pdf, .dot, or .json (the tree as data, no drawing). Default = <problem name>.png")
       ("graph_colour",po::value<std::string>(), "How the graph colours its nodes (string): top (default; by the top-level task each serves), none, or a type name, to colour by the object of that type a task involves (e.g. player)")
+      ("serve",po::bool_switch()->default_value(false),"Stay running and plan one request a line from standard input: <domain file> TAB <problem file> TAB <seed>. Each reply is what a run with those files and seed prints, warnings and errors included, then a line \"@@END <exit status>\". Saves starting the process and loading its libraries for every plan, most of a short plan's cost. The other options apply to every request; --graph does not")
     ;
 
     po::variables_map vm;        
@@ -138,6 +140,7 @@ int main(int argc, char* argv[]) {
     if (vm.count("graph_colour")) {
       graph_colour = vm["graph_colour"].as<std::string>();
     }
+    serve = vm["serve"].as<bool>();
   }
   catch(std::exception& e) {
     std::cerr << "error: " << e.what() << "\n";
@@ -146,6 +149,59 @@ int main(int argc, char* argv[]) {
   catch(...) {
     std::cerr << "error: exception of unknown type while parsing options!\n";
     return 1;
+  }
+
+  if (serve) {
+    if (!scorers.contains(score_fun)) {
+      std::cerr << "error: unknown score function \"" << score_fun << "\"" << std::endl;
+      return 1;
+    }
+    //Everything a request prints goes to standard output, errors and warnings
+    //included, so each reply is one block, ended by its status line.
+    std::cerr.rdbuf(std::cout.rdbuf());
+    std::string line;
+    while (std::getline(std::cin, line)) {
+      std::istringstream req(line);
+      std::string dom, prob, seed_text;
+      int status = 0;
+      if (!std::getline(req, dom, '\t') || !std::getline(req, prob, '\t') || !std::getline(req, seed_text)) {
+        std::cout << "error: a request is <domain file> TAB <problem file> TAB <seed>" << std::endl;
+        status = 1;
+      }
+      else {
+        try {
+          std::vector<std::string> warnings;
+          auto [domain,problem] = load(dom,prob,&warnings);
+          for (auto const& w : warnings) {
+            std::cout << "warning: " << w << "\n";
+          }
+          if (!parse_precondition_mode(precondition_mode,domain.precondition_mode)) {
+            std::cout << "error: unknown --precondition_mode \"" << precondition_mode << "\"" << std::endl;
+            status = 1;
+          }
+          else {
+            if (problem.initM.get_head() != ":htn") {
+              std::cout << "Problem class " << problem.initM.get_head() << " not recognized, defaulting to :htn problem class!" << std::endl;
+            }
+            auto start = std::chrono::high_resolution_clock::now();
+            cppMCTShop(domain,problem,scorers[score_fun],time_limit,r,c,std::stoi(seed_text),iterations,max_depth,max_decisions,0,2,early_commit,lookahead);
+            auto stop = std::chrono::high_resolution_clock::now();
+            cout << "Time taken by planner: "
+                 << std::chrono::duration_cast<std::chrono::microseconds>(stop - start).count() << " microseconds" << endl;
+          }
+        }
+        catch(std::exception& e) {
+          std::cout << "error: " << e.what() << "\n";
+          status = 1;
+        }
+        catch(...) {
+          std::cout << "error: exception of unknown type!\n";
+          status = 1;
+        }
+      }
+      std::cout << "@@END " << status << std::endl;
+    }
+    return EXIT_SUCCESS;
   }
 
   //Loading, planning and graphing all throw on bad input (missing or malformed

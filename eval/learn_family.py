@@ -35,15 +35,20 @@ it was never told about. Nothing in this file reads a benchmark testbench.
 """
 
 import argparse
+import atexit
 import collections
 import glob
 import json
 import os
 import random
 import re
+import select
+import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -271,12 +276,15 @@ def plan(domain_path, problem_text, seed=1, tree=None):
         path = os.path.join(w, "problem.hddl")
         with open(path, "w") as f:
             f.write(problem_text)
-        cmd = ["perl", "-e", "alarm shift; exec @ARGV", str(PLAN_SECONDS), PLANNER, "-D", domain_path,
-               "-P", path, "-F", "simple", "-i", "100", "-r", "1", "-s", str(seed)]
+        cmd = [PLANNER, "-D", domain_path, "-P", path, "-F", "simple", "-i", "100", "-r", "1", "-s", str(seed)]
         tree_path = os.path.join(w, "tree.json")
         if tree:
             cmd += ["-g", "-f", tree_path]
-        run = subprocess.run(cmd, capture_output=True, text=True)
+        # Python's own timeout, not perl's alarm: starting perl cost 11 ms of a call's 40 (HRL_notes.md 9.3).
+        try:
+            run = subprocess.run(cmd, capture_output=True, text=True, timeout=PLAN_SECONDS)
+        except subprocess.TimeoutExpired:
+            return None, f"the planner did not finish in {PLAN_SECONDS} seconds", None
         errors = [line for line in run.stderr.splitlines() if not line.startswith("warning:")]
         if run.returncode != 0 or "Plan:" not in run.stdout:
             if run.returncode < 0 or run.returncode == 142:
@@ -288,6 +296,81 @@ def plan(domain_path, problem_text, seed=1, tree=None):
         except SystemExit as e:
             return None, str(e), None
         return steps, "", json.load(open(tree_path)) if tree else None
+
+
+class _Server:
+    """One planner left running (MCTS_planner --serve): it plans request after
+    request, so a plan costs no process start and no library loading, most of
+    a short plan's cost (HRL_notes.md 9.3)."""
+
+    def __init__(self):
+        self.dir = tempfile.mkdtemp(prefix="planner_serve_")
+        self.path = os.path.join(self.dir, "problem.hddl")
+        self.proc = subprocess.Popen([PLANNER, "--serve", "-F", "simple", "-i", "100", "-r", "1"],
+                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        self.buf = b""
+
+    def ask(self, domain_path, problem_text, seed):
+        """(the reply's text, its status), or None if the planner did not answer in PLAN_SECONDS or stopped."""
+        with open(self.path, "w") as f:
+            f.write(problem_text)
+        self.proc.stdin.write(f"{domain_path}\t{self.path}\t{seed}\n".encode())
+        self.proc.stdin.flush()
+        deadline = time.monotonic() + PLAN_SECONDS
+        fd = self.proc.stdout.fileno()
+        end = re.compile(rb"(?:^|\n)@@END (-?\d+)\n")
+        while not (m := end.search(self.buf)):
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([fd], [], [], left)[0]:
+                return None
+            chunk = os.read(fd, 65536)
+            if not chunk:
+                return None
+            self.buf += chunk
+        reply, status = self.buf[:m.start()].decode(errors="replace"), int(m.group(1))
+        self.buf = self.buf[m.end():]
+        return reply, status
+
+    def close(self):
+        try:
+            self.proc.kill()
+            self.proc.wait(timeout=5)
+        except Exception:
+            pass
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+_servers, _servers_lock = [], threading.Lock()
+
+
+def plan_fast(domain_path, problem_text, seed=1):
+    """The plan's steps, or None: what plan() gives as its first value, from a
+    planner left running. For the menus, which need only the steps; plan()
+    stays for every caller that reads the planner's messages."""
+    with _servers_lock:
+        server = _servers.pop() if _servers else None
+    if server is None:
+        server = _Server()
+    answer = server.ask(domain_path, problem_text, seed)
+    if answer is None:                       # timed out or stopped: never reuse it
+        server.close()
+        return None
+    reply, status = answer
+    with _servers_lock:
+        _servers.append(server)
+    if status != 0 or "Plan:" not in reply:
+        return None
+    try:
+        return plan_to_verilog.read_plan(reply)
+    except SystemExit:
+        return None
+
+
+@atexit.register
+def _close_servers():
+    with _servers_lock:
+        while _servers:
+            _servers.pop().close()
 
 
 def warned(stderr, domain_path):
