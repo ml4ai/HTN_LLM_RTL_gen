@@ -427,10 +427,109 @@ class RTLLM2:
         return passed, ("." if passed else "F"), log
 
 
+class Generated(VerilogEvalV2):
+    """The generated problems the HRL method is prototyped on, as a benchmark
+    for the direct arms (HRL_notes.md 4.2): VerilogEval v2's spec-to-RTL
+    template and extraction, with the problem's specification as the
+    question and its own testbench, a pass being its PASS line (as
+    learn_family.simulate reads it). The specification is what the HRL
+    chooser sees: the one-line description, the facts with the chooser's
+    legend, and one sentence naming the module and its ports, read off the
+    facts. The golden is the hand-written plan's module."""
+    name = "generated"
+
+    # The reserved test problems (HRL_notes.md 5.1, "Baselines on the Revision 23 menus", C).
+    SETS = (("wrap_counter", 4, 9), ("table_fsm", 3, 7), ("mealy_detector", 7, 26))
+    PER_SET = 5
+
+    def __init__(self, cfg, path):
+        self.cfg, self.path = cfg, path
+        self.scripts = None
+        self.shots = 0
+        self.rules = bool(cfg.get("rules", False))
+        self.work = os.path.join(path, "eval", "runs", "generated_bench_work")
+        self._cases, self._loaded = None, {}
+
+    def cases(self):
+        """{pid: (family, case)}, the problem's tag as its id."""
+        if self._cases is None:
+            import learn_family as lf
+            self._cases = {}
+            for fam, offset, stride in self.SETS:
+                _, held = lf.split(fam)
+                for c in held[offset::stride][:self.PER_SET]:
+                    self._cases[c["tag"]] = (fam, c)
+        return self._cases
+
+    def problem_ids(self):
+        return list(self.cases())
+
+    @staticmethod
+    def interface(facts):
+        """The module's name and a sentence naming its ports in order, with
+        direction and width, read off the facts."""
+        f = [tuple(x) for x in facts]
+        first = next(x for x in f if x[0] == "first_port")
+        top, nxt = first[1], {x[1]: x[2] for x in f if x[0] == "next_port"}
+        order = [first[2]]
+        while order[-1] in nxt:
+            order.append(nxt[order[-1]])
+        inputs = {x[1] for x in f if x[0] == "input_port"}
+        width = {x[1]: int(x[2][4:]) for x in f if x[0] == "port_width"}
+        groups = {}
+        for p in order:
+            groups.setdefault(("input" if p in inputs else "output", width.get(p, 1)), []).append(p)
+
+        def names(ps):
+            return ps[0] if len(ps) == 1 else ", ".join(ps[:-1]) + " and " + ps[-1]
+        parts = [f"{names(ps)} {'is a' if len(ps) == 1 else 'are'} {w}-bit {d}{'' if len(ps) == 1 else 's'}"
+                 for (d, w), ps in groups.items()]
+        return top, (f"Implement this as a Verilog module named {top} with the ports {', '.join(order)}, in that "
+                     f"order: " + "; ".join(parts) + ".")
+
+    def load(self, pid):
+        if pid in self._loaded:
+            return self._loaded[pid]
+        import learn_ground as lg
+        import learn_steps as ls
+        import plan_to_verilog
+        fam, case = self.cases()[pid]
+        p = ls.Problem(fam, case, os.path.join(self.work, fam, pid))
+        top, ports = self.interface(p.facts)
+        spec = f"{case['what']}\n\nThe same design as facts. {p.legend}\n\n{p.facts_text()}\n\n{ports}\n"
+        golden = plan_to_verilog.render(p.plan(lg.frontier(fam, case)))
+        prob = Problem(bench=self.name, pid=pid, top=top, system=self.SYSTEM, user=self.user_prompt(spec),
+                       golden=golden, extra={"family": fam, "tb": case["tb"], "spec": spec})
+        self._loaded[pid] = prob
+        return prob
+
+    def category(self, problem):
+        fam = problem.extra["family"]
+        return {"class": "FSM" if fam != "wrap_counter" else "sequential", "spec": "facts", "group": fam}
+
+    def functional(self, problem, sample_path, workdir, tools, timeouts):
+        """The problem's own testbench with the sample; a pass is its PASS line."""
+        tb = os.path.join(workdir, "tb.v")
+        with open(tb, "w") as f:
+            f.write(problem.extra["tb"])
+        sim = os.path.join(workdir, "sim")
+        cmd = iverilog_cmd(tools, tools["standard"]) + ["-s", "tb", "-o", sim, tb, sample_path]
+        rc, log, timed_out = compile_run(cmd, [tools["vvp"], "-n", sim], workdir, timeouts)
+        if rc == "compile":
+            return False, "C", log
+        if timed_out:
+            return False, "T", log
+        sim_out = log.split("\n--- simulation ---\n", 1)[-1]
+        passed = "PASS" in sim_out
+        return passed, ("." if passed else "F"), log
+
+
 def adapter(name, bench_cfg):
     path = os.path.expanduser(bench_cfg["path"])
     if name == VerilogEvalV2.name:
         return VerilogEvalV2(bench_cfg, path)
     if name == RTLLM2.name:
         return RTLLM2(bench_cfg, path)
+    if name == Generated.name:
+        return Generated(bench_cfg, path)
     raise ValueError(f"unknown benchmark {name}")
