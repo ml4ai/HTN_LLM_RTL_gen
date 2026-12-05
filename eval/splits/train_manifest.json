@@ -1,0 +1,259 @@
+{
+ "description": "HRL_notes.md 4.4: the 41 training problems of the split (eval/splits/benchmark_split.json), to be translated 20 times each by the agreement rule. role: used or new.",
+ "domain": "rtl_designs/rtl_domain.hddl",
+ "planner": {
+  "binary": "build/apps/planners/MCTS_planner",
+  "score_fun": "simple",
+  "iterations": 100,
+  "simulations": 1,
+  "seed": 1
+ },
+ "problems": [
+  {
+   "bench": "rtllm-2",
+   "pid": "JC_counter",
+   "role": "new",
+   "family": "counter"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "counter_12",
+   "role": "used",
+   "family": "counter"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_divbyodd",
+   "role": "new",
+   "family": "counter"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "signal_generator",
+   "role": "used",
+   "family": "counter"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "up_down_counter",
+   "role": "new",
+   "family": "counter"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "fsm",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "pulse_detect",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "sequence_detector",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "clocked_output_pattern_counter",
+   "role": "new",
+   "family": "counter"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "programmable_timebase_generator",
+   "role": "new",
+   "family": "counter"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "vga_sync_generator",
+   "role": "new",
+   "family": "counter"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "avalon_memory_mapped_master",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "input_sequence_detector_fsm",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pushbutton_debouncer_a",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pushbutton_debouncer_b",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "trigger_timer",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob035_count1to10",
+   "role": "used",
+   "family": "counter"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob037_review2015_count1k",
+   "role": "used",
+   "family": "counter"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob038_count15",
+   "role": "used",
+   "family": "counter"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob040_count10",
+   "role": "used",
+   "family": "counter"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob067_countslow",
+   "role": "used",
+   "family": "counter"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob068_countbcd",
+   "role": "new",
+   "family": "counter"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob096_review2015_fsmseq",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob107_fsm1s",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob109_fsm1",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob110_fsm2",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob111_fsm2s",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob119_fsm3",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob120_fsm3s",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob121_2014_q3bfsm",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob129_ece241_2013_q8",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob133_2014_q3fsm",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob136_m2014_q6",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob138_2012_q2fsm",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob139_2013_q2bfsm",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob140_fsm_hdlc",
+   "role": "used",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob142_lemmings2",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob148_2013_q2afsm",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob151_review2015_fsm",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob152_lemmings3",
+   "role": "new",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob155_lemmings4",
+   "role": "new",
+   "family": "fsm"
+  }
+ ]
+}

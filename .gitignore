@@ -152,6 +152,8 @@ cmake-build-debug
 !rtl_designs/pilot/nearmiss.json
 !rtl_designs/pilot/**/*.tree.json
 !rtl_designs/rtl_domain_gloss.json
+# ...and the benchmark collection and its training/test split (HRL notes 4.4)
+!eval/splits/*.json
 *.rdb
 *.png
 # ...except images the documentation shows

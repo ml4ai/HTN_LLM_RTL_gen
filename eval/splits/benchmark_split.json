@@ -1,0 +1,406 @@
+{
+ "protocol": "HRL_notes.md 4.4",
+ "collection_sha256": "9ae8aa526208a1ccdf766c0292ada4b995c56371ab8411add3d6e5db620a9f7b",
+ "seed_text": "HRL_notes 4.4 split",
+ "seed": 4909994790069387707,
+ "train": [
+  {
+   "bench": "rtllm-2",
+   "pid": "JC_counter",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "counter_12",
+   "family": "counter",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_divbyodd",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "signal_generator",
+   "family": "counter",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "up_down_counter",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "fsm",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "pulse_detect",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "sequence_detector",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "scalebench",
+   "pid": "clocked_output_pattern_counter",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "programmable_timebase_generator",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "vga_sync_generator",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "avalon_memory_mapped_master",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "input_sequence_detector_fsm",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pushbutton_debouncer_a",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pushbutton_debouncer_b",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "trigger_timer",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob035_count1to10",
+   "family": "counter",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob037_review2015_count1k",
+   "family": "counter",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob038_count15",
+   "family": "counter",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob040_count10",
+   "family": "counter",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob067_countslow",
+   "family": "counter",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob068_countbcd",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob096_review2015_fsmseq",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob107_fsm1s",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob109_fsm1",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob110_fsm2",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob111_fsm2s",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob119_fsm3",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob120_fsm3s",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob121_2014_q3bfsm",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob129_ece241_2013_q8",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob133_2014_q3fsm",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob136_m2014_q6",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob138_2012_q2fsm",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob139_2013_q2bfsm",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob140_fsm_hdlc",
+   "family": "fsm",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob142_lemmings2",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob148_2013_q2afsm",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob151_review2015_fsm",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob152_lemmings3",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob155_lemmings4",
+   "family": "fsm",
+   "used": false
+  }
+ ],
+ "test": [
+  {
+   "bench": "rtllm-2",
+   "pid": "calendar",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_div",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_divbyfrac",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "traffic_light",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "clock_divider_output_taps",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "four_bit_pattern_sequence_generator",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "loadable_eight_bit_counter",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "three_channel_countdown_timer",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "dma_tdsp_bus_arbiter",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "lcd_command_controller",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "lcd_command_sequencer",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ultrasonic_pulse_counter_fsm",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ultrasonic_sensor_controller",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "zero_length_encoding_fsm",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob075_counter_2bc",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob080_timer",
+   "family": "counter",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob088_ece241_2014_q5b",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob089_ece241_2014_q5a",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob095_review2015_fsmshift",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob127_lemmings1",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob128_fsm_ps2",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob137_fsm_serial",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob146_fsm_serialdata",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob149_ece241_2013_q4",
+   "family": "fsm",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob154_fsm_ps2data",
+   "family": "fsm",
+   "used": false
+  }
+ ]
+}

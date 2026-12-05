@@ -1,0 +1,2859 @@
+{
+ "protocol": "HRL_notes.md 4.4 (agreed 2026-12-04)",
+ "rule": "Counters and FSMs, placed by description only. A counter: a clocked design whose state is a count stepped by a fixed rule (wrap-around, saturating, BCD, up/down, a frequency divider, a timer). An FSM: a clocked design described by its states and transitions, Moore or Mealy. Out: combinational designs, and designs whose core is a datapath. Problems the harness self-test excludes are out.",
+ "final": true,
+ "final_note": "Final: the researcher approved the placements on 2026-12-05 (HRL_notes.md 4.4, with Amendments 1 and 2).",
+ "benchmarks": {
+  "verilog-eval-v2": "pinned in eval/eval_config.json",
+  "rtllm-2": "pinned in eval/eval_config.json",
+  "scalebench": "hkust-zhiyao/CorrectRTL ScaleBench/ at 83667827 (4.4, Amendment 1)"
+ },
+ "problems": [
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob001_zero",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob002_m2014_q4i",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob003_step_one",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob004_vector2",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob005_notgate",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob006_vectorr",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob007_wire",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob008_m2014_q4h",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob009_popcount3",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob010_mt2015_q4a",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob011_norgate",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob012_xnorgate",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob013_m2014_q4e",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob014_andgate",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob015_vector1",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob016_m2014_q4j",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob017_mux2to1v",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob018_mux256to1",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob019_m2014_q4f",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob020_mt2015_eq2",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob021_mux256to1v",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob022_mux2to1",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob023_vector100r",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob024_hadd",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob025_reduction",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob026_alwaysblock1",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob027_fadd",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob028_m2014_q4a",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob029_m2014_q4g",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob030_popcount255",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob031_dff",
+   "family": null,
+   "reason": "out: a D flip-flop",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob032_vector0",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob033_ece241_2014_q1c",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob034_dff8",
+   "family": null,
+   "reason": "out: D flip-flops",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob035_count1to10",
+   "family": "counter",
+   "reason": "a decade counter, 1 to 10",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob036_ringer",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob037_review2015_count1k",
+   "family": "counter",
+   "reason": "a counter, 0 to 999",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob038_count15",
+   "family": "counter",
+   "reason": "a 4-bit binary counter",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob039_always_if",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob040_count10",
+   "family": "counter",
+   "reason": "a decade counter, 0 to 9",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob041_dff8r",
+   "family": null,
+   "reason": "out: D flip-flops",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob042_vector4",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob043_vector5",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob044_vectorgates",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob045_edgedetect2",
+   "family": null,
+   "reason": "out: per-bit edge detection, a register",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob046_dff8p",
+   "family": null,
+   "reason": "out: D flip-flops",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob047_dff8ar",
+   "family": null,
+   "reason": "out: D flip-flops",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob048_m2014_q4c",
+   "family": null,
+   "reason": "out: a D flip-flop",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob049_m2014_q4b",
+   "family": null,
+   "reason": "out: a D flip-flop",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob050_kmap1",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob051_gates4",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob052_gates100",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob053_m2014_q4d",
+   "family": null,
+   "reason": "out: an XOR feeding a flip-flop",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob054_edgedetect",
+   "family": null,
+   "reason": "out: per-bit edge detection, a register",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob055_conditional",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob056_ece241_2013_q7",
+   "family": null,
+   "reason": "out: a JK flip-flop",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob057_kmap2",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob058_alwaysblock2",
+   "family": null,
+   "reason": "out: an XOR written three ways",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob059_wire4",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob060_m2014_q4k",
+   "family": null,
+   "reason": "out: its core is a datapath (a shift register)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob061_2014_q4a",
+   "family": null,
+   "reason": "out: its core is a datapath (a shift-register stage)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob062_bugs_mux2",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob063_review2015_shiftcount",
+   "family": null,
+   "reason": "out: its core is a datapath (a shift register that also counts down)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob064_vector3",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob065_7420",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob066_edgecapture",
+   "family": null,
+   "reason": "out: per-bit edge capture, a register",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob067_countslow",
+   "family": "counter",
+   "reason": "a decade counter with an enable",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob068_countbcd",
+   "family": "counter",
+   "reason": "a 4-digit BCD counter with digit enables",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob069_truthtable1",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob070_ece241_2013_q2",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob071_always_casez",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob072_thermostat",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob073_dff16e",
+   "family": null,
+   "reason": "out: D flip-flops with byte enables",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob074_ece241_2014_q4",
+   "family": null,
+   "reason": "out: a gate-level circuit with three flip-flops; no states or transitions given",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob075_counter_2bc",
+   "family": "counter",
+   "reason": "a two-bit saturating counter",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob076_always_case",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob077_wire_decl",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob078_dualedge",
+   "family": null,
+   "reason": "out: a dual-edge flip-flop",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob079_fsm3onehot",
+   "family": null,
+   "reason": "out: the next-state and output logic only, combinational; the state is an input",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob080_timer",
+   "family": "counter",
+   "reason": "a loadable down-counter that flags zero",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob081_7458",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob082_lfsr32",
+   "family": null,
+   "reason": "out: its core is a datapath (an LFSR)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob083_mt2015_q4b",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob084_ece241_2013_q12",
+   "family": null,
+   "reason": "out: its core is a datapath (a shift-register memory)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob085_shift4",
+   "family": null,
+   "reason": "out: its core is a datapath (a shift register)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob086_lfsr5",
+   "family": null,
+   "reason": "out: its core is a datapath (an LFSR)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob087_gates",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob088_ece241_2014_q5b",
+   "family": "fsm",
+   "reason": "a Mealy FSM given by its transitions",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob089_ece241_2014_q5a",
+   "family": "fsm",
+   "reason": "a Moore FSM, a serial 2's complementer",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob090_circuit1",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob091_2012_q2b",
+   "family": null,
+   "reason": "out: the next-state and output logic only, combinational; the state is an input",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob092_gatesv100",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob093_ece241_2014_q3",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob094_gatesv",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob095_review2015_fsmshift",
+   "family": "fsm",
+   "reason": "an FSM that enables a shift register for 4 cycles after reset",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob096_review2015_fsmseq",
+   "family": "fsm",
+   "reason": "an FSM that searches for 1101 and then holds",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob097_mux9to1v",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob098_circuit7",
+   "family": null,
+   "reason": "out: specified by simulation waveforms; its description names no family",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob099_m2014_q6c",
+   "family": null,
+   "reason": "out: the next-state and output logic only, combinational; the state is an input",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob100_fsm3comb",
+   "family": null,
+   "reason": "out: the next-state and output logic only, combinational; the state is an input",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob101_circuit4",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob102_circuit3",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob103_circuit2",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob104_mt2015_muxdff",
+   "family": null,
+   "reason": "out: its core is a datapath (one stage of a register)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob105_rotate100",
+   "family": null,
+   "reason": "out: its core is a datapath (a rotator)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob106_always_nolatches",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob107_fsm1s",
+   "family": "fsm",
+   "reason": "a Moore FSM given by its diagram",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob108_rule90",
+   "family": null,
+   "reason": "out: its core is a datapath (a cellular automaton)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob109_fsm1",
+   "family": "fsm",
+   "reason": "a Moore FSM given by its diagram",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob110_fsm2",
+   "family": "fsm",
+   "reason": "a Moore FSM given by its diagram",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob111_fsm2s",
+   "family": "fsm",
+   "reason": "a Moore FSM given by its diagram",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob112_always_case2",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob113_2012_q1g",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob114_bugs_case",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob115_shift18",
+   "family": null,
+   "reason": "out: its core is a datapath (a shift register)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob116_m2014_q3",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob117_circuit9",
+   "family": null,
+   "reason": "out: specified by simulation waveforms; its description names no family",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob118_history_shift",
+   "family": null,
+   "reason": "out: its core is a datapath (a history shift register)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob119_fsm3",
+   "family": "fsm",
+   "reason": "a Moore FSM given by its state table",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob120_fsm3s",
+   "family": "fsm",
+   "reason": "a Moore FSM given by its state table",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob121_2014_q3bfsm",
+   "family": "fsm",
+   "reason": "an FSM given by its state-assigned table",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob122_kmap4",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob123_bugs_addsubz",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob124_rule110",
+   "family": null,
+   "reason": "out: its core is a datapath (a cellular automaton)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob125_kmap3",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob126_circuit6",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob127_lemmings1",
+   "family": "fsm",
+   "reason": "an FSM: the Lemmings walker",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob128_fsm_ps2",
+   "family": "fsm",
+   "reason": "an FSM that finds PS/2 message boundaries",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob129_ece241_2013_q8",
+   "family": "fsm",
+   "reason": "a Mealy FSM that recognizes 101",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob130_circuit5",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob131_mt2015_q4",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob132_always_if2",
+   "family": null,
+   "reason": "out: combinational (no clock in its interface)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob133_2014_q3fsm",
+   "family": "fsm",
+   "reason": "an FSM with states A and B and a three-cycle check",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob134_2014_q3c",
+   "family": null,
+   "reason": "out: the next-state and output logic only, combinational; the state is an input",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob135_m2014_q6b",
+   "family": null,
+   "reason": "out: the next-state and output logic only, combinational; the state is an input",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob136_m2014_q6",
+   "family": "fsm",
+   "reason": "an FSM given by its diagram",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob137_fsm_serial",
+   "family": "fsm",
+   "reason": "an FSM that recognizes serial bytes",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob138_2012_q2fsm",
+   "family": "fsm",
+   "reason": "an FSM given by its diagram",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob139_2013_q2bfsm",
+   "family": "fsm",
+   "reason": "an FSM that controls a motor",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob140_fsm_hdlc",
+   "family": "fsm",
+   "reason": "an FSM that decodes HDLC framing",
+   "used": true
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob141_count_clock",
+   "family": null,
+   "reason": "out: excluded by the harness self-test (its reference fails); else a counter",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob142_lemmings2",
+   "family": "fsm",
+   "reason": "an FSM: the Lemmings walker, with falling",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob143_fsm_onehot",
+   "family": null,
+   "reason": "out: the next-state and output logic only, combinational; the state is an input",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob144_conwaylife",
+   "family": null,
+   "reason": "out: its core is a datapath (a cellular automaton)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob145_circuit8",
+   "family": null,
+   "reason": "out: specified by simulation waveforms; its description names no family",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob146_fsm_serialdata",
+   "family": "fsm",
+   "reason": "an FSM that recognizes serial bytes and outputs each byte",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob147_circuit10",
+   "family": null,
+   "reason": "out: specified by simulation waveforms; its description names no family",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob148_2013_q2afsm",
+   "family": "fsm",
+   "reason": "an FSM given by its diagram, an arbiter",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob149_ece241_2013_q4",
+   "family": "fsm",
+   "reason": "a state machine that controls a reservoir's flow",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob150_review2015_fsmonehot",
+   "family": null,
+   "reason": "out: the next-state and output logic only, combinational; the state is an input",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob151_review2015_fsm",
+   "family": "fsm",
+   "reason": "the FSM that controls a timer",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob152_lemmings3",
+   "family": "fsm",
+   "reason": "an FSM: the Lemmings walker, with falling and digging",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob153_gshare",
+   "family": null,
+   "reason": "out: its core is a datapath (a branch predictor)",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob154_fsm_ps2data",
+   "family": "fsm",
+   "reason": "an FSM that finds PS/2 messages and outputs their bytes",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob155_lemmings4",
+   "family": "fsm",
+   "reason": "an FSM: the Lemmings walker, with a fall that can kill",
+   "used": false
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob156_review2015_fancytimer",
+   "family": null,
+   "reason": "out: excluded by the harness self-test (its reference fails); else a timer of FSM, shift register and counters",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "accu",
+   "family": null,
+   "reason": "out: its core is a datapath (an accumulator)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "adder_16bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "adder_32bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "adder_8bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "adder_bcd",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "adder_pipe_64bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "comparator_3bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "comparator_4bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "div_16bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "radix2_div",
+   "family": null,
+   "reason": "out: excluded by the harness self-test; arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "multi_16bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "multi_8bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "multi_booth_8bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "multi_pipe_4bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "multi_pipe_8bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "fixed_point_adder",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "fixed_point_substractor",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "float_multi",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "sub_64bit",
+   "family": null,
+   "reason": "out: combinational or arithmetic",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "JC_counter",
+   "family": "counter",
+   "reason": "a Johnson counter, a counter by its description",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "counter_12",
+   "family": "counter",
+   "reason": "a counter, 0 to 11, with an enable",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "ring_counter",
+   "family": null,
+   "reason": "out: excluded by the harness self-test (its reference fails); else a counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "up_down_counter",
+   "family": "counter",
+   "reason": "a 16-bit up/down counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "fsm",
+   "family": "fsm",
+   "reason": "a Mealy FSM that detects 10011",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "sequence_detector",
+   "family": "fsm",
+   "reason": "a state machine that detects 1001",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "asyn_fifo",
+   "family": null,
+   "reason": "out: excluded by the harness self-test; a memory",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "LIFObuffer",
+   "family": null,
+   "reason": "out: its core is a datapath (a memory)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "LFSR",
+   "family": null,
+   "reason": "out: its core is a datapath (an LFSR)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "barrel_shifter",
+   "family": null,
+   "reason": "out: combinational (a shifter)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "right_shifter",
+   "family": null,
+   "reason": "out: its core is a datapath (a shift register)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_div",
+   "family": "counter",
+   "reason": "a frequency divider",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_divbyeven",
+   "family": null,
+   "reason": "out: excluded by the harness self-test (its reference fails); else a counter",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_divbyfrac",
+   "family": "counter",
+   "reason": "a frequency divider, by 3.5",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_divbyodd",
+   "family": "counter",
+   "reason": "a frequency divider",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "calendar",
+   "family": "counter",
+   "reason": "counters for seconds, minutes and hours",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "edge_detect",
+   "family": null,
+   "reason": "out: edge detection, a register",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "parallel2serial",
+   "family": null,
+   "reason": "out: its core is a datapath (a serializer)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "pulse_detect",
+   "family": "fsm",
+   "reason": "detects a 0-1-0 pulse: a sequence detector",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "serial2parallel",
+   "family": null,
+   "reason": "out: its core is a datapath (a deserializer)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "synchronizer",
+   "family": null,
+   "reason": "out: its core is a datapath (a synchronizer)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "traffic_light",
+   "family": "fsm",
+   "reason": "a traffic light: states with timed phases",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "width_8to16",
+   "family": null,
+   "reason": "out: its core is a datapath (a width converter)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "RAM",
+   "family": null,
+   "reason": "out: its core is a datapath (a memory)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "ROM",
+   "family": null,
+   "reason": "out: a memory",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "alu",
+   "family": null,
+   "reason": "out: combinational (an ALU)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "clkgenerator",
+   "family": null,
+   "reason": "out: excluded by the harness self-test (its reference fails); no clock input",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "instr_reg",
+   "family": null,
+   "reason": "out: its core is a datapath (a register)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "pe",
+   "family": null,
+   "reason": "out: its core is a datapath (a multiply-accumulator)",
+   "used": false
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "signal_generator",
+   "family": "counter",
+   "reason": "a triangle wave: an up/down counter",
+   "used": true
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "square_wave",
+   "family": null,
+   "reason": "out: excluded by the harness self-test (the stuck-at-0 stub passes); else a counter",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "synchronous_instruction_rom",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "write_once_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "clocked_hamming_encoder",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "two_bit_hpi_address_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "lcd_output_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ddr2_sequencer_ram",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "parallel_serial_shift_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "led_pio_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "lcd_reset_output_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "parallel_io_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ble_packet_memory",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "single_to_multi_axi_interconnect",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ddr2_sequencer_memory_4kx32",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "memory_data_register_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "signed_vector_max_relu",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "loadable_eight_bit_counter",
+   "family": "counter",
+   "reason": "a loadable 8-bit up-counter with an enable",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "two_state_mealy_fsm",
+   "family": null,
+   "reason": "out: described as registers and gate expressions, not states and transitions",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "input_sequence_detector_fsm",
+   "family": "fsm",
+   "reason": "an FSM that detects a sequence of 4-bit input values",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "soc_instruction_memory_16kx32",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ultrasonic_pulse_counter_fsm",
+   "family": "fsm",
+   "reason": "an FSM with named states that controls pulse counting",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "crc32_byte_stream",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "complex_coefficient_multiplier",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "hpi_data_port_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_slave_bus_functional_model",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "cordic_rotation_initializer",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "crc32_enabled_byte_update",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "crc32_stream_accumulator",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "single_port_sram_2048x128",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "scan_chain_signal_wrapper",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "clocked_signed_magnitude_calculator",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "scan_chain_data_wrapper",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "inert_axi_interface_stub",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "three_channel_countdown_timer",
+   "family": "counter",
+   "reason": "three countdown counters, each loaded by a write and flagging zero",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "processor_memory_debug_bridge",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "clocked_output_pattern_counter",
+   "family": "counter",
+   "reason": "a 4-bit counter whose value sets three outputs",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "serial_crc32_generator",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "microblaze_processor_interface",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_lite_nine_master_bridge",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "parallel_serial_crc32_engine",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "amplitude_demodulator",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "four_bit_pattern_sequence_generator",
+   "family": "counter",
+   "reason": "an index counted 0 to 11 after a start pulse, with a fixed value for each",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "processor_memory_control_unit",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "fir_stream_passthrough",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ultrasonic_sensor_controller",
+   "family": "fsm",
+   "reason": "an FSM with named states that drives an ultrasonic sensor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "simplified_fft_stream",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_crossbar_transaction_router",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_protocol_converter_4",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_bus_functional_master",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "programmable_timebase_generator",
+   "family": "counter",
+   "reason": "down-counters that divide the clock by given factors",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_protocol_converter_1",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "signed_logarithmic_multiplier",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "dma_axi_channel_arbiter",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "multiport_axi_crossbar",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "six_bank_rom_selector",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "lcd_command_controller",
+   "family": "fsm",
+   "reason": "an FSM: IDLE, READ_WAIT, FINISHED, capturing a command",
+   "used": false,
+   "group": "lcd_command"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "empty_multiport_axi_stub",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "parallel_crc32_d8",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "lcd_command_sequencer",
+   "family": "fsm",
+   "reason": "an FSM: IDLE, READ_WAIT, FINISHED, capturing a command",
+   "used": false,
+   "group": "lcd_command"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pcie_axi_dma_bridge",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "dual_slave_axi_interconnect",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "cpu_execution_core",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "byte_parallel_crc32",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "i2c_command_sender",
+   "family": null,
+   "reason": "out: a protocol or bus interface; its core is a datapath (an I2C serializer)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "one_to_two_axi_crossbar",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "crc32_polynomial_update",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_data_width_converter",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pulse_per_second_receiver",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "netbios_name_encoder",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "rgb_to_ycbcr_converter",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "cpu_debug_slave_bridge",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "one_to_two_axi_crossbar_lite",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "empty_three_port_axi_stub",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "cordic_rotator",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "camera_register_initializer",
+   "family": null,
+   "reason": "out: a ROM of register settings stepped through",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "multiport_axi_crossbar_switch",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pipelined_log2",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "timing_adapter_fifo",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "memory_data_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "bidirectional_axi_bridge",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "streaming_to_memory_mapped_adapter",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "binary_to_bcd_converter_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "cortex_m0_processor",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "three_sensor_interface",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "decimation_sinc_filter_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "instruction_mmu_tlb",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "one_to_many_axi_crossbar",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "radar_timing_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "vga_sync_generator",
+   "family": "counter",
+   "reason": "horizontal and vertical counters for VGA timing",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pushbutton_debouncer_a",
+   "family": "fsm",
+   "reason": "an FSM with named states and debounce counters",
+   "used": false,
+   "group": "pushbutton_debouncer"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "three_slave_axi_interconnect",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "streaming_to_mm_adapter_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "bcd_time_converter",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_debug_slave_bridge_a",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "streaming_to_mm_adapter_c",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "microblaze_system_wrapper",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_debug_slave_bridge_b",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "triple_speed_ethernet_mac",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "binary_to_bcd_converter_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "uart_axi_address_mapper",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "key_input_pio_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "inert_skeleton_stub_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_debug_slave_bridge_c",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_debug_slave_bridge_d",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "control_pad_register",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ps2_wishbone_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_debug_slave_bridge_e",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_jtag_debug_bridge_a",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "dip_switch_pio_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pci_bus_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "dip_switch_pio_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "clock_divider_output_taps",
+   "family": "counter",
+   "reason": "an 8-bit clock divider",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "datapath_register_bank",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "trigger_timer",
+   "family": "fsm",
+   "reason": "an FSM: IDLE, SYNC, LEN, with duration counters",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ddr3_jtag_debug_bridge",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "automatic_gain_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "virtual_world_interface",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_debug_slave_bridge_f",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "watchdog_timer",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "multimedia_soc_gpio_router",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "dma_tdsp_bus_arbiter",
+   "family": "fsm",
+   "reason": "an FSM arbiter with named grant states",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_ad9361_interface",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "decimation_sinc_filter_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "pushbutton_debouncer_b",
+   "family": "fsm",
+   "reason": "an FSM with named states and debounce counters",
+   "used": false,
+   "group": "pushbutton_debouncer"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "fpu_division_prenormalizer",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_lite_six_master_stub",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "adpcm_codec",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "avalon_memory_mapped_master",
+   "family": "fsm",
+   "reason": "an FSM: IDLE, WAIT, DONE, for one bus transaction",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "hardware_random_number_generator",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_protocol_converter_5",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_jtag_debug_bridge_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ethernet_receive_synchronizer_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "response_waitrequest_adapter_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_protocol_converter_2",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "empty_dma_channel_stub",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "instruction_decoder",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "z80_dual_psg_audio_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "uart_transceiver_a",
+   "family": null,
+   "reason": "out: a protocol or bus interface; its core is a datapath (a UART)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "response_waitrequest_adapter_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_protocol_converter_3",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "fft_processing_chain",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "dma_instruction_sequencer",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "uart_transceiver_b",
+   "family": null,
+   "reason": "out: a protocol or bus interface; its core is a datapath (a UART)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "configurable_system_timer_50k_a",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "configurable_system_timer_50k_b",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "programmable_alarm_timer_50m",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "nios_jtag_debug_control",
+   "family": null,
+   "reason": "out: combinational by its own description",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "vga_sprite_game_controller",
+   "family": null,
+   "reason": "out: a game controller with raster datapath",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "uart_transceiver_c",
+   "family": null,
+   "reason": "out: a protocol or bus interface; its core is a datapath (a UART)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "interval_timer",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "soc_configurable_timer",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "uart_transceiver_d",
+   "family": null,
+   "reason": "out: a protocol or bus interface; its core is a datapath (a UART)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "configurable_system_timer_50m",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "hardware_instantiation_wrapper",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "high_resolution_timer",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "multi_slave_axi_crossbar",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "configurable_interrupt_timer",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "synchronized_adjustable_clock_timer",
+   "family": null,
+   "reason": "out: a timer with many controls and a datapath",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ethernet_receive_synchronizer_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "fpu_division_postnormalizer",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "uart_transceiver_e",
+   "family": null,
+   "reason": "out: a protocol or bus interface; its core is a datapath (a UART)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "processor_execution_stage",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "fft256_processor",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "fpga_pong_game",
+   "family": null,
+   "reason": "out: a game with raster datapath",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "sdram_control_interface_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "sdram_control_interface_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "burst_transaction_bridge",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_slave_master_bridge_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "eight_beat_burst_reader",
+   "family": null,
+   "reason": "out: a protocol or bus interface; its core is a datapath",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "configurable_system_timer_d",
+   "family": null,
+   "reason": "out: a memory-mapped peripheral (registers read and written by address)",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "four_slave_axi_interconnect",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "or1k_data_cache_controller_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "enabled_registered_signed_multiplier",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "mt19937_axi_stream_rng",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_crossbar_switch",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "rv32i_execution_alu",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "multimedia_soc_safe_idle_interface",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "mipi_dphy_transmitter",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "processor_axi_interface_wrapper",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "signed_polynomial_datapath",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "zero_length_encoding_fsm",
+   "family": "fsm",
+   "reason": "an FSM with named states for zero-length encoding",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "single_precision_fpu_addsub",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_slave_master_bridge_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "or1k_data_bus_bridge",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "mipi_axi_receiver",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_register_slice",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_stream_cobs_decoder",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "io_timer_interrupt_controller_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "fpu_addsub_postnormalizer",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "processor_axi_debug_controller",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "direct_irq_io_timer_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ibex_load_store_unit_a",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ibex_load_store_unit_b",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "xr16_processor_core",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_single_outstanding_master_a",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_single_outstanding_master_b",
+   "family": null,
+   "reason": "out: combinational",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "axi_lite_protocol_bridge",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "io_timer_interrupt_controller_c",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ethernet_ip_packet_processor",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "masked_irq_io_timer_controller",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  },
+  {
+   "bench": "scalebench",
+   "pid": "io_timer_interrupt_controller_e",
+   "family": null,
+   "reason": "out: its core is a datapath, memory, bus or processor",
+   "used": false
+  }
+ ]
+}

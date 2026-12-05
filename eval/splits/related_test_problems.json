@@ -1,0 +1,13 @@
+{
+ "protocol": "HRL_notes.md 4.4, Amendment 3 (researcher decision, 2026-12-05)",
+ "rule": "Every test report gives each figure over all test problems and again over the test problems not listed here.",
+ "split_sha256_of": "eval/splits/benchmark_split.json, left as made",
+ "problems": [
+  {"bench": "verilog-eval-v2", "pid": "Prob127_lemmings1",
+   "related_training": ["Prob142_lemmings2", "Prob152_lemmings3", "Prob155_lemmings4"],
+   "why": "each training problem extends this one: lemmings2 adds falling to the same walking behaviour"},
+  {"bench": "verilog-eval-v2", "pid": "Prob095_review2015_fsmshift",
+   "related_training": ["Prob151_review2015_fsm"],
+   "why": "the training problem is the whole timer FSM, which asserts shift_ena for exactly 4 cycles, all this one does"}
+ ]
+}
