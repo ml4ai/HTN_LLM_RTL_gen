@@ -532,4 +532,7 @@ def adapter(name, bench_cfg):
         return RTLLM2(bench_cfg, path)
     if name == Generated.name:
         return Generated(bench_cfg, path)
+    if name == "scalebench":
+        import scalebench                        # HRL_notes.md 4.4, Amendment 1
+        return scalebench.ScaleBench(bench_cfg, path)
     raise ValueError(f"unknown benchmark {name}")

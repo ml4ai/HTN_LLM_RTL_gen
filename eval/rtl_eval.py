@@ -48,6 +48,13 @@ def load_config(path):
     for t in ("iverilog", "vvp", "yosys"):
         if not os.path.exists(tools[t]):
             sys.exit(f"error: {t} not found at {tools[t]} (eval_config.json)")
+    # Benchmarks whose settings are fixed in code rather than in the frozen eval_config.json, so that every
+    # caller sees them: the generated problems (HRL_notes.md 4.2), which this repository generates, and
+    # ScaleBench (HRL_notes.md 4.4, Amendment 1), pinned in eval/scalebench.py with the Yosys its verifier needs.
+    import scalebench
+    cfg["benchmarks"].setdefault(benchmarks.Generated.name, {"path": ROOT, "commit": "this repository",
+                                                              "in_context_examples": 0, "rules": False})
+    cfg["benchmarks"].setdefault("scalebench", scalebench.config())
     return cfg, tools
 
 
@@ -173,8 +180,9 @@ def cmd_generate(args, cfg, tools):
         # sv-generate --rules: VerilogEval's rules suffix on, for the rules-on
         # direct arm (LLM_RTL_code_generation.md 6.1.7). The frozen config
         # keeps sv-generate's default; run.json records the override.
-        if args.bench not in ("verilog-eval-v2", benchmarks.Generated.name):
-            sys.exit("error: --rules is VerilogEval v2's prompt option only (and the generated problems', which use its template)")
+        if args.bench not in ("verilog-eval-v2", benchmarks.Generated.name, "scalebench"):
+            sys.exit("error: --rules is VerilogEval v2's prompt option only (and the generated problems' and "
+                     "ScaleBench's, which use its template)")
         cfg["benchmarks"][args.bench] = dict(cfg["benchmarks"][args.bench], rules=True)
     ad = bench_adapter(cfg, args.bench)
     ids = select(ad, args.problems, args.limit)
@@ -709,10 +717,6 @@ def main():
         if getattr(args, attr, None):
             setattr(args, attr, os.path.abspath(getattr(args, attr)))
     cfg, tools = load_config(args.config)
-    # The generated problems (HRL_notes.md 4.2) need no pinned checkout: this repository generates them. Their
-    # settings are fixed here rather than in the frozen eval_config.json.
-    cfg["benchmarks"].setdefault(benchmarks.Generated.name, {"path": ROOT, "commit": "this repository",
-                                                              "in_context_examples": 0, "rules": False})
     {"selftest": cmd_selftest, "generate": cmd_generate, "evaluate": cmd_evaluate,
      "report": cmd_report, "breakdown": cmd_breakdown, "compare": cmd_compare}[args.cmd](args, cfg, tools)
 
