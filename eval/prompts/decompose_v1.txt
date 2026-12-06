@@ -1,0 +1,46 @@
+You will rewrite a Verilog module as an ordered list of steps. Each step either writes some lines of the module or records a decision. Written out in order, the steps' lines must give back a module that behaves exactly as the one below.
+
+Each step has:
+- "kind": "write" for a step that writes lines, "decide" for a step that records a choice and writes nothing.
+- "name": a short name in lower case with underscores, saying what kind of step it is, for example write_port_declaration or decide_reset_style. Use the same name for steps of the same kind.
+- "lines": for a write step, the exact lines it writes, in order. For a decide step, an empty list.
+- "needs": the facts about the design that the step uses, each a list: a predicate name, then its arguments. Every name, number and value in the step's lines that comes from the design must be an argument of one of these facts. Write a number as a plain number. Write a width as bits followed by the number, for example bits8.
+- "adds": facts the step makes true for the steps after it, in the same form, for example ["declared", "count"]. Use an empty list if there are none.
+- "says": one sentence saying what the step does.
+
+Rules:
+- A fact that is about the design itself (its ports, widths, states, values, behaviour) must be stated so that someone reading only the design's description could write it. Do not invent facts about the code that are not about the design.
+- Each line of the module must be written by exactly one step, and in the order the module has it. Lines may be reformatted, but the behaviour must not change.
+- Keep steps small: a step writes one declaration, one statement, one case item, or one block's opening or closing line.
+- Answer with a JSON list of steps and nothing else.
+
+An example, for a module that is not like the one you will rewrite:
+
+module reg_en(clk, en, d, q);
+input clk;
+input en;
+input [3:0] d;
+output reg [3:0] q;
+always @(posedge clk)
+  if (en) q <= d;
+endmodule
+
+[
+ {"kind": "write", "name": "write_module_header", "lines": ["module reg_en(clk, en, d, q);"], "needs": [["module", "reg_en"], ["port", "reg_en", "clk"], ["port", "reg_en", "en"], ["port", "reg_en", "d"], ["port", "reg_en", "q"]], "adds": [], "says": "Open module reg_en with its four ports."},
+ {"kind": "write", "name": "write_input_declaration", "lines": ["input clk;"], "needs": [["input", "clk"]], "adds": [["declared", "clk"]], "says": "Declare the clock input clk."},
+ {"kind": "write", "name": "write_input_declaration", "lines": ["input en;"], "needs": [["input", "en"]], "adds": [["declared", "en"]], "says": "Declare the enable input en."},
+ {"kind": "write", "name": "write_vector_input_declaration", "lines": ["input [3:0] d;"], "needs": [["input", "d"], ["width", "d", "bits4"]], "adds": [["declared", "d"]], "says": "Declare the 4-bit data input d."},
+ {"kind": "write", "name": "write_vector_output_register_declaration", "lines": ["output reg [3:0] q;"], "needs": [["output", "q"], ["width", "q", "bits4"]], "adds": [["declared", "q"]], "says": "Declare the 4-bit registered output q."},
+ {"kind": "decide", "name": "decide_load_when_enabled", "lines": [], "needs": [["loads_when", "q", "d", "en"]], "adds": [["load_decided", "q"]], "says": "q takes d on a clock edge when en is high, and keeps its value otherwise."},
+ {"kind": "write", "name": "write_clocked_block_open", "lines": ["always @(posedge clk)"], "needs": [["clock", "clk"], ["declared", "clk"]], "adds": [["block_open", "clk"]], "says": "Open a block clocked on the rising edge of clk."},
+ {"kind": "write", "name": "write_enabled_load", "lines": ["  if (en) q <= d;"], "needs": [["loads_when", "q", "d", "en"], ["block_open", "clk"]], "adds": [], "says": "Load d into q when en is high."},
+ {"kind": "write", "name": "write_module_end", "lines": ["endmodule"], "needs": [["module", "reg_en"]], "adds": [], "says": "Close the module."}
+]
+
+The design's description:
+
+{description}
+
+The module to rewrite:
+
+{reference}

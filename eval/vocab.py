@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""A vocabulary of facts, actions and templates, learned from reference
+modules (HRL_notes.md 5.6). This file holds the machinery, which is written by
+hand and carries no design knowledge: the step format, its renderer, and the
+merge that turns steps into actions.
+
+A step is a dict:
+
+    kind      "write" (emits Verilog lines) or "decide" (records a choice, emits nothing)
+    name      a short name
+    template  the lines it emits, in order; a slot is written ⟨s0⟩, ⟨s1⟩, ...
+              for an argument, ⟨s0#⟩ for the number it stands for, and
+              ⟨s0#-1⟩ for one less
+    needs     the facts that justify its arguments: [[predicate, arg, ...], ...]
+    adds      the facts it adds for later steps
+    says      one sentence saying what it does
+
+A list of instantiated steps (no slots left) renders to the module by
+appending each step's lines in order: nothing else is computed.
+
+Generalizing a step makes every identifier or number in its template that is
+an argument of one of its needed facts into a slot, numbered by first
+appearance in the facts. Two steps are one action when their kind,
+generalized template, and generalized needs and adds are identical. The slot
+marker ⟨ ⟩ is used because braces, angle brackets and $ all mean something in
+Verilog.
+
+    python eval/vocab.py stage0          # the format and the merge on the 222 hand-written plans
+    python eval/vocab.py stage1 build    # stage 1's requests; then generate (the model), then check
+"""
+
+import argparse
+import collections
+import difflib
+import hashlib
+import json
+import os
+import re
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.join(ROOT, "rtl_designs"))
+
+L, R = "⟨", "⟩"
+TOKEN = re.compile(r"(\d+)'([sS]?[bBdDhHoO])([0-9a-fA-F_xXzZ?]+)|[A-Za-z_][A-Za-z0-9_$]*|\d+")
+
+
+# ---------------------------------------------------------------------------
+# The format
+
+def render(steps):
+    """The module a list of instantiated steps comes to: their lines, appended in order."""
+    lines = [line for s in steps for line in s["template"]]
+    for line in lines:
+        if L in line:
+            raise ValueError(f"a slot is left unfilled: {line}")
+    return "\n".join(lines) + "\n"
+
+
+def numeric(atom):
+    """The integer an atom stands for, or None: a plain number (4), or the
+    domain's width and value objects (bits4, n4). A name with digits in it,
+    such as a state S1, is not a number."""
+    m = re.fullmatch(r"(?:bits|n)?(\d+)", str(atom))
+    return int(m.group(1)) if m else None
+
+
+def generalizations(step, limit=64):
+    """Every way of generalizing the step: a list of (action, binding).
+
+    Each argument of each needed fact is its own slot, s0, s1, ... in order,
+    so that two steps differing only in which arguments happen to be equal
+    (a transition from a state to itself, or to another) can be one action.
+    A value in the template that fills several slots could stand for any of
+    them; each choice is one generalization, and the merge picks among them
+    (merge). instantiate(action, binding) gives the step back for each."""
+    binding, where = [], collections.defaultdict(list)
+    for fact in step["needs"]:
+        for a in fact[1:]:
+            where[a].append(f"s{len(binding)}")
+            binding.append(a)
+    # Numbers: a width object (bitsN) is a width, a value object (nN) a value, a plain number either.
+    nums = {"w": collections.defaultdict(list), "v": collections.defaultdict(list)}
+    for a, ss in where.items():
+        v = numeric(a)
+        if v is not None:
+            for role in (("w",) if str(a).startswith("bits") else ("v",) if str(a).startswith("n") else ("w", "v")):
+                nums[role][v] += ss
+    def options(t, role="any"):
+        """The slots an occurrence of token t could stand for, as (slot, suffix). The width of a sized
+        literal (the 4 of 4'd9) can only be a width; its digits, if decimal, only a value; a plain number
+        either, or one less than a width (the 3 of [3:0])."""
+        if role == "any" and t in where:
+            return [(s, "") for s in where[t]]
+        if t.isdigit():
+            v = int(t)
+            roles = {"w": ("w",), "v": ("v",), "any": ("v", "w")}[role]
+            same = [(s, "#") for r in roles for s in nums[r].get(v, [])]
+            less = [(s, "#-1") for s in nums["w"].get(v + 1, [])] if role == "any" else []
+            return list(dict.fromkeys(same)) or less
+        return []
+
+    def parts(m):
+        """The tokens of a match and their roles: a sized literal is its width and, if decimal, its value."""
+        if m.group(1) is not None:
+            return [(m.group(1), "w")] + ([(m.group(3), "v")] if m.group(2)[-1] in "dD" else [])
+        return [(m.group(0), "any")]
+    # Every occurrence of a value in the template, in order; each ambiguous one is chosen on its own, so that a
+    # state that is both a case label and a transition's target can be a different slot in each place.
+    occurrences = []
+
+    def scan(m):
+        for t, role in parts(m):
+            occurrences.append(options(t, role))
+        return m.group(0)
+    for line in step["template"]:
+        TOKEN.sub(scan, line)
+    out = []
+    for combo in _combos([o for o in occurrences if len(o) > 1], limit):
+        picks = iter(combo)
+        chosen = iter([None if len(o) < 2 else next(picks) for o in occurrences])
+
+        def one(t, role):
+            c, opts = next(chosen), options(t, role)
+            if not opts:
+                return t
+            s, suffix = c or opts[0]
+            return f"{L}{s}{suffix}{R}"
+
+        def sub_token(m):
+            if m.group(1) is not None:                     # a sized literal, 4'd9
+                v = one(m.group(3), "v") if m.group(2)[-1] in "dD" else m.group(3)
+                return f"{one(m.group(1), 'w')}'{m.group(2)}{v}"
+            return one(m.group(0), "any")
+        template = [TOKEN.sub(sub_token, line) for line in step["template"]]
+        k = iter(range(len(binding)))
+        needs = [[f[0]] + [f"{L}s{next(k)}{R}" for _ in f[1:]] for f in step["needs"]]
+        adds = [[f[0]] + [f"{L}{where[a][0]}{R}" if a in where else a for a in f[1:]] for f in step["adds"]]
+        out.append(({"kind": step["kind"], "template": template, "needs": needs, "adds": adds}, list(binding)))
+    return out
+
+
+def _combos(options, limit):
+    combos = [[]]
+    for opts in options:
+        combos = [c + [o] for c in combos for o in opts][:limit]
+    return combos
+
+
+def generalize(step):
+    """The step's first generalization: (action, binding)."""
+    return generalizations(step)[0]
+
+
+def key(action):
+    return json.dumps([action["kind"], action["template"], action["needs"], action["adds"]])
+
+
+def instantiate(action, binding):
+    """The step an action comes to under a binding of its slots. ⟨s0⟩ is the
+    argument itself; ⟨s0#⟩ the number it stands for, and ⟨s0#-1⟩ one less."""
+    def fill_line(line):
+        def one(m):
+            v = binding[int(m.group(1))]
+            if m.group(2) is None:
+                return v
+            return str(numeric(v) - (1 if m.group(3) else 0))
+        return re.sub(L + r"s(\d+)(#(-1)?)?" + R, one, line)
+    facts = lambda pats: [[f[0]] + [binding[int(a[2:-1])] if a.startswith(L) else a for a in f[1:]] for f in pats]
+    return {"kind": action["kind"], "template": [fill_line(x) for x in action["template"]],
+            "needs": facts(action["needs"]), "adds": facts(action["adds"])}
+
+
+def merge(step_lists):
+    """{action key: {"action", "uses": [(list index, step index)], "problems": set}} over all the lists.
+
+    Deterministic, in two passes: count how many steps each candidate action
+    could stand for, over every generalization of every step; then give each
+    step the generalization whose action could stand for the most steps
+    (ties broken by the action's key). So steps that differ only in which
+    slot an ambiguous value fills come together."""
+    cands = [[generalizations(s) for s in steps] for steps in step_lists]
+    count = collections.Counter(key(a) for per in cands for gs in per for a in {key(a): a for a, _ in gs}.values()
+                                for _ in [0])
+    out = {}
+    for i, steps in enumerate(step_lists):
+        for j, s in enumerate(steps):
+            a, _ = max(cands[i][j], key=lambda g: (count[key(g[0])], key(g[0])))
+            k = key(a)
+            e = out.setdefault(k, {"action": a, "uses": [], "problems": set(), "names": collections.Counter()})
+            e["uses"].append((i, j))
+            e["problems"].add(i)
+            e["names"][s["name"]] += 1
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The hand-written plans in the step format (stage 0)
+
+def owned_lines(renderings):
+    """For the final rendering's lines, the index of the step that wrote
+    each: a line a later step only changes stays the earlier step's.
+    renderings[i] is the module after the first i steps."""
+    owners, prev = [], []
+    for i, cur in enumerate(renderings[1:]):
+        if cur is None:
+            continue
+        new = []
+        sm = difflib.SequenceMatcher(a=prev, b=cur, autojunk=False)
+        for op, a0, a1, b0, b1 in sm.get_opcodes():
+            if op == "equal":
+                new += owners[a0:a1]
+            elif op == "replace":
+                old = owners[a0:a1]
+                new += [old[k] if k < len(old) else i for k in range(b1 - b0)]
+            elif op == "insert":
+                new += [i] * (b1 - b0)
+        owners, prev = new, cur
+    return owners
+
+
+def convert(family, case, ctx):
+    """A hand-written plan in the step format: (steps, final module), or raises."""
+    import learn_family as lf
+    import plan_to_verilog
+    import problem_compiler
+    compiled, facts, _ = problem_compiler.compile_text(case["problem"])
+    plan = lf.plan_fast(lf.DOMAIN, compiled)
+    if not plan:
+        raise ValueError("the full domain gives no plan")
+
+    def rend(steps):
+        try:
+            return plan_to_verilog.render(steps).strip("\n").splitlines()
+        except (SystemExit, Exception):
+            return None
+    renderings = [[]] + [rend(plan[:i]) for i in range(1, len(plan) + 1)]
+    final = renderings[-1]
+    owners = owned_lines(renderings)
+    if len(owners) != len(final):
+        raise ValueError("ownership lost track of the lines")
+    steps = []
+    for i, (name, args) in enumerate(plan):
+        params, pre, effects = ctx["actions"][name]
+        bind = dict(zip(params, args))
+        parts = pre[1:] if pre[:1] == ["and"] else ([pre] if pre else [])
+        needs = [[bind.get(x, x) for x in p] for p in parts if p and all(isinstance(x, str) for x in p)]
+        adds = [[bind.get(x, x) for x in e] for e in effects if e and all(isinstance(x, str) for x in e)]
+        params_names = [p[1:] for p in params]
+        try:
+            says = ctx["gloss"].get(name, name).format(**dict(zip(params_names, args)))
+        except (KeyError, IndexError):
+            says = ctx["gloss"].get(name, name)
+        steps.append({"kind": "write" if name.startswith("write_") else "decide", "name": name,
+                      "template": [final[k] for k in range(len(final)) if owners[k] == i],
+                      "needs": needs, "adds": adds, "says": says, "args": args})
+    return steps, final, owners
+
+
+def cmd_stage0(args):
+    import learn_family as lf
+    import learn_ground as lg
+    import rtl_eval
+    _, tools = rtl_eval.load_config(os.path.join(HERE, "eval_config.json"))
+    domain = open(lf.DOMAIN).read()
+    ctx = {"actions": lg.action_forms(domain),
+           "gloss": json.load(open(os.path.join(ROOT, "rtl_designs", "rtl_domain_gloss.json")))["actions"]}
+    lists, rows = [], []
+    for family in ("wrap_counter", "table_fsm", "mealy_detector"):
+        train, held = lf.split(family)
+        for case in train + held:
+            row = {"family": family, "tag": case["tag"]}
+            try:
+                steps, final, owners = convert(family, case, ctx)
+            except Exception as e:
+                rows.append(dict(row, ok=False, why=f"convert: {e}"))
+                continue
+            text = render(steps)
+            row["append_only"] = owners == sorted(owners)
+            row["same_text"] = text == "\n".join(final) + "\n"
+            wrong = lf.simulate(text, case["tb"], tools)
+            row["passes"] = wrong is None
+            # The merge must give each step back.
+            row["round_trip"] = all(instantiate(a, b)["template"] == s["template"]
+                                    for s in steps for a, b in generalizations(s))
+            row["ok"] = row["same_text"] and row["passes"] and row["round_trip"]
+            if not row["ok"]:
+                row["why"] = (wrong or "")[:200]
+            rows.append(row)
+            lists.append(steps)
+    vocab = merge(lists)
+    hand_names = collections.Counter(s["name"] for steps in lists for s in steps)
+    split_of = collections.Counter()
+    for e in vocab.values():
+        for n in e["names"]:
+            split_of[n] += 1
+    used2 = sum(1 for e in vocab.values() if len(e["problems"]) >= 2)
+    summary = {
+        "plans": len(rows), "converted": len(lists),
+        "same_text": sum(r.get("same_text", False) for r in rows),
+        "passes": sum(r.get("passes", False) for r in rows),
+        "round_trip": sum(r.get("round_trip", False) for r in rows),
+        "append_only": sum(r.get("append_only", False) for r in rows),
+        "hand_actions_used": len(hand_names),
+        "merged_actions": len(vocab), "merged_actions_used_by_2_or_more": used2,
+        "most_split_hand_actions": split_of.most_common(12),
+    }
+    out = args.out or os.path.join(HERE, "runs", "vocab_stage0.json")
+    json.dump({"summary": summary, "rows": rows,
+               "vocabulary": [{"action": e["action"], "problems": len(e["problems"]), "names": dict(e["names"])}
+                              for e in sorted(vocab.values(), key=lambda e: -len(e["problems"]))]},
+              open(out, "w"), indent=1, ensure_ascii=False)
+    print(json.dumps(summary, indent=1))
+    bad = [r for r in rows if not r.get("ok")]
+    for r in bad[:10]:
+        print("  NOT OK", r)
+    print(f"-> {out}")
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: the training references rewritten as steps (HRL_notes.md 5.6)
+
+PROMPTS = os.path.join(HERE, "prompts")
+STAGE1 = os.path.join(HERE, "runs", "vocab_stage1")
+STAGE1_PROMPT = os.path.join(PROMPTS, "decompose_v1.txt")
+PROPOSER = os.path.join("executor", "decompose_config.json")
+SYSTEM = "You are a careful Verilog designer. You answer with JSON only."
+SAMPLES = 5                                    # 5.6, choice 2
+KEYWORDS = set("""module endmodule input output inout reg wire logic integer parameter localparam assign always
+always_ff always_comb initial begin end if else case casez casex endcase default posedge negedge or and not
+for while function endfunction task endtask signed unsigned genvar generate endgenerate""".split())
+
+
+def training_problems():
+    """[(bench, pid, family, problem, adapter)] of the training split, with the harness's config and tools."""
+    import rtl_eval
+    cfg, tools = rtl_eval.load_config(os.path.join(HERE, "eval_config.json"))
+    split = json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))
+    adapters, out = {}, []
+    for p in split["train"]:
+        ad = adapters.setdefault(p["bench"], rtl_eval.bench_adapter(cfg, p["bench"]))
+        out.append((p["bench"], p["pid"], p["family"], ad.load(p["pid"]), ad))
+    return out, cfg, tools
+
+
+def fill(template, **parts):
+    """The prompt with its {name} placeholders filled: plain replacement, since the prompt's example has braces."""
+    for k, v in parts.items():
+        template = template.replace("{" + k + "}", v)
+    return template
+
+
+def request_body(problem, prompt_path=STAGE1_PROMPT, **extra):
+    tpl = open(prompt_path).read()
+    user = fill(tpl, description=problem.extra["spec"].strip(), reference=problem.golden.strip(), **extra)
+    return json.dumps({"system": SYSTEM, "user": user}, indent=1)
+
+
+def parse_steps(reply):
+    """The reply's list of steps, or raises ValueError saying why not."""
+    text = reply.strip()
+    m = re.search(r"```(?:json)?\s*(\[.*\])\s*```", text, re.S)
+    if m:
+        text = m.group(1)
+    else:
+        i, j = text.find("["), text.rfind("]")
+        if i < 0 or j < i:
+            raise ValueError("no JSON list in the reply")
+        text = text[i:j + 1]
+    try:
+        steps = json.loads(text)
+    except json.JSONDecodeError as e:
+        raise ValueError(f"not JSON: {e}")
+    if not isinstance(steps, list) or not steps:
+        raise ValueError("not a non-empty list")
+    out = []
+    for k, st in enumerate(steps):
+        if not isinstance(st, dict):
+            raise ValueError(f"step {k + 1} is not an object")
+        kind, lines = st.get("kind"), st.get("lines", [])
+        needs, adds = st.get("needs", []), st.get("adds", [])
+        if kind not in ("write", "decide"):
+            raise ValueError(f"step {k + 1}: kind {kind!r}")
+        if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+            raise ValueError(f"step {k + 1}: lines is not a list of strings")
+        if kind == "decide" and lines:
+            raise ValueError(f"step {k + 1}: a decide step writes lines")
+        if kind == "write" and not lines:
+            raise ValueError(f"step {k + 1}: a write step writes nothing")
+        for f in list(needs) + list(adds):
+            if not (isinstance(f, list) and f and all(isinstance(x, (str, int)) for x in f)):
+                raise ValueError(f"step {k + 1}: a fact is not a list of names: {f!r}")
+        norm = lambda fs: [[str(x) for x in f] for f in fs]
+        out.append({"kind": kind, "name": str(st.get("name", "")), "template": lines, "needs": norm(needs),
+                    "adds": norm(adds), "says": str(st.get("says", ""))})
+    return out
+
+
+def unlisted(steps):
+    """Steps whose lines use a value of the design that is not among their own needed facts: [(step, value)].
+    The design's values are the arguments of all the steps' needed facts; an identifier in a step's lines that
+    is one of them must be an argument of that step's own needs (5.6, stage 1's second check)."""
+    values = {a for s in steps for f in s["needs"] for a in f[1:]}
+    bad = []
+    for k, s in enumerate(steps):
+        own = {a for f in s["needs"] for a in f[1:]}
+        for line in s["template"]:
+            for t in re.findall(r"[A-Za-z_][A-Za-z0-9_$]*", line):
+                if t in values and t not in own and t not in KEYWORDS:
+                    bad.append((k + 1, t))
+    return bad
+
+
+def problem_facts(steps):
+    """The design's facts: what the steps need that no earlier step added."""
+    added, out = set(), []
+    for s in steps:
+        for f in s["needs"]:
+            if tuple(f) not in added and f not in out:
+                out.append(f)
+        added |= {tuple(f) for f in s["adds"]}
+    return out
+
+
+def check_sample(reply, problem, ad, tools, cfg):
+    """(stage reached, detail, steps): the stage is "pass" when every check holds."""
+    import tempfile
+    import checks
+    try:
+        steps = parse_steps(reply)
+    except ValueError as e:
+        return "parse", str(e), None
+    bad = unlisted(steps)
+    if bad:
+        return "unlisted", f"{len(bad)} uses of a design value not among the step's needs, first {bad[0]}", steps
+    try:
+        verilog = render(steps)
+    except ValueError as e:
+        return "render", str(e), steps
+    with tempfile.TemporaryDirectory() as w:
+        v = os.path.join(w, "steps.v")
+        with open(v, "w") as f:
+            f.write(verilog)
+        ok, log = checks.syntax(v, w, tools, cfg["timeouts_s"])
+        if not ok:
+            return "syntax", " ".join(log.strip().splitlines()[-2:])[:200], steps
+        with tempfile.TemporaryDirectory() as w2:
+            passed, code, log = ad.functional(problem, v, w2, tools, cfg["timeouts_s"])
+    if not passed:
+        return "functional", f"code {code}", steps
+    return "pass", "", steps
+
+
+def cmd_stage1(args):
+    import rtl_eval
+    import subprocess
+    probs, cfg, tools = training_problems()
+    if args.only:
+        probs = [p for p in probs if p[1] in args.only.split(",")]
+    if args.action in ("build", "generate"):
+        jobs = []
+        for bench, pid, fam, problem, ad in probs:
+            d = os.path.join(STAGE1, bench, pid)
+            os.makedirs(d, exist_ok=True)
+            body = request_body(problem)
+            req, gen = os.path.join(d, "request.json"), os.path.join(d, "gen.json")
+            if not os.path.exists(req) or open(req).read() != body:
+                if os.path.exists(gen):
+                    sys.exit(f"error: {req} would change, and samples exist; move the run aside first")
+                with open(req, "w") as f:
+                    f.write(body)
+            if os.path.exists(gen):
+                g = json.load(open(gen))
+                if g.get("n") == SAMPLES and g.get("request_sha256") == rtl_eval.sha256_file(req):
+                    continue
+            jobs.append({"request": req, "out_dir": d})
+        os.makedirs(STAGE1, exist_ok=True)
+        meta = {"protocol": "HRL_notes.md 5.6, stage 1", "prompt": os.path.relpath(STAGE1_PROMPT, ROOT),
+                "prompt_sha256": rtl_eval.sha256_file(STAGE1_PROMPT), "config": PROPOSER,
+                "config_sha256": rtl_eval.sha256_file(os.path.join(ROOT, PROPOSER)), "samples": SAMPLES,
+                "problems": len(probs)}
+        json.dump(meta, open(os.path.join(STAGE1, "run.json"), "w"), indent=1)
+        print(f"{len(jobs)} requests to generate, {SAMPLES} samples each", flush=True)
+        if args.action == "generate" and jobs:
+            batch = os.path.join(STAGE1, "batch.json")
+            json.dump(jobs, open(batch, "w"), indent=1)
+            cmd = [os.path.join(ROOT, cfg["executor"]["binary"]), "--batch", batch, "--config",
+                   os.path.join(ROOT, PROPOSER), "--n", str(SAMPLES)]
+            if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode != 0:
+                sys.exit("error: the executor failed; rerun to resume")
+        return
+    rows = {}                                  # check: the first passing sample of each problem, in order
+    for bench, pid, fam, problem, ad in probs:
+        d = os.path.join(STAGE1, bench, pid)
+        tried, kept = [], None
+        for i in range(SAMPLES):
+            path = os.path.join(d, f"sample_{i:02d}.response.txt")
+            if not os.path.exists(path):
+                break
+            stage, detail, steps = check_sample(open(path, errors="replace").read(), problem, ad, tools, cfg)
+            tried.append({"sample": i, "stage": stage, "detail": detail})
+            if stage == "pass":
+                kept = {"sample": i, "steps": steps, "facts": problem_facts(steps)}
+                break
+        rows[pid] = {"bench": bench, "family": fam, "tried": tried, "kept": kept}
+        print(f"  {bench:16s} {pid:36s} {'kept sample ' + str(kept['sample']) if kept else 'none passed':16s}"
+              f" {[t['stage'] for t in tried]}", flush=True)
+    out = os.path.join(STAGE1, "stage1.json")
+    json.dump(rows, open(out, "w"), indent=1, ensure_ascii=False)
+    n = sum(1 for r in rows.values() if r["kept"])
+    print(f"{n} of {len(rows)} training problems decomposed -> {out}")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("stage0")
+    s.add_argument("--out")
+    s = sub.add_parser("stage1", help="the training references rewritten as steps")
+    s.add_argument("action", choices=("build", "generate", "check"))
+    s.add_argument("--only", help="comma-separated problem ids")
+    args = ap.parse_args()
+    {"stage0": cmd_stage0, "stage1": cmd_stage1}[args.cmd](args)
+
+
+if __name__ == "__main__":
+    main()

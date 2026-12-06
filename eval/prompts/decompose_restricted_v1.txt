@@ -1,0 +1,29 @@
+You will rewrite a Verilog module as an ordered list of steps, using only the kinds of step listed below. Written out in order, the steps' lines must give back a module that behaves exactly as the one below.
+
+Each step has:
+- "kind": "write" for a step that writes lines, "decide" for a step that records a choice and writes nothing.
+- "name": the name of the kind of step it is, from the list below.
+- "lines": for a write step, the exact lines it writes, in order. For a decide step, an empty list.
+- "needs": the facts about the design that the step uses, each a list: a predicate name, then its arguments.
+- "adds": facts the step makes true for the steps after it, in the same form.
+- "says": one sentence saying what the step does.
+
+Every step must be one of the kinds listed below. In each kind, a slot is written ⟨s0⟩, ⟨s1⟩, and so on. A slot stands for an argument of the step's needed facts, in order: ⟨s0⟩ is the first argument of the first fact, and so on along the facts. ⟨s2#⟩ stands for the number that argument names (8 for bits8 or 8), and ⟨s2#-1⟩ for one less. A step fits a kind when its lines, needs and adds are the kind's with each slot filled in. Everything outside the slots must be exactly as the kind has it.
+
+The kinds of step:
+
+{vocabulary}
+
+Rules:
+- A fact must be stated so that someone reading only the design's description could write it.
+- Each line of the module must be written by exactly one step, and in the order the module has it. Lines may be reformatted, but the behaviour must not change.
+- If the module cannot be written with these kinds of step, answer with an empty list: [].
+- Answer with a JSON list of steps and nothing else.
+
+The design's description:
+
+{description}
+
+The module to rewrite:
+
+{reference}
