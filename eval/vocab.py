@@ -155,7 +155,11 @@ def generalize(step):
 
 
 def key(action):
-    return json.dumps([action["kind"], action["template"], action["needs"], action["adds"]])
+    """What two actions must share to be one: their kind, needs, adds, and template compared with each line's
+    indentation stripped and runs of spaces collapsed, which behaviour does not depend on (5.6, Amendment 2).
+    The action kept is the first step's, with its own spacing."""
+    lines = [re.sub(r"\s+", " ", line).strip() for line in action["template"]]
+    return json.dumps([action["kind"], lines, action["needs"], action["adds"]])
 
 
 def instantiate(action, binding):
@@ -370,7 +374,7 @@ def parse_steps(reply):
             raise ValueError("no JSON list in the reply")
         text = text[i:j + 1]
     try:
-        steps = json.loads(text)
+        steps = json.loads(text, strict=False)     # a raw tab copied from the reference is allowed (5.6, Amendment 1)
     except json.JSONDecodeError as e:
         raise ValueError(f"not JSON: {e}")
     if not isinstance(steps, list) or not steps:
@@ -400,9 +404,10 @@ def parse_steps(reply):
 
 def unlisted(steps):
     """Steps whose lines use a value of the design that is not among their own needed facts: [(step, value)].
-    The design's values are the arguments of all the steps' needed facts; an identifier in a step's lines that
-    is one of them must be an argument of that step's own needs (5.6, stage 1's second check)."""
-    values = {a for s in steps for f in s["needs"] for a in f[1:]}
+    The design's values are the arguments of the design's facts, those the steps need that no step added
+    (problem_facts); a name the model chose and declared itself is not one (5.6, Amendment 1). An identifier
+    in a step's lines that is a design value must be an argument of that step's own needs."""
+    values = {a for f in problem_facts(steps) for a in f[1:]}
     bad = []
     for k, s in enumerate(steps):
         own = {a for f in s["needs"] for a in f[1:]}
@@ -513,6 +518,183 @@ def cmd_stage1(args):
     print(f"{n} of {len(rows)} training problems decomposed -> {out}")
 
 
+MIN_PROBLEMS = 2                               # 5.6, choice 3: an action enters when two or more problems use it
+
+
+def vocabulary(step_lists, min_problems=MIN_PROBLEMS):
+    """(the merge of the lists, the keys of the actions used by at least min_problems lists)."""
+    merged = merge(step_lists)
+    return merged, {k for k, e in merged.items() if len(e["problems"]) >= min_problems}
+
+
+def cmd_stage2(args):
+    s1 = json.load(open(os.path.join(STAGE1, "stage1.json")))
+    pids = [p for p, r in s1.items() if r["kept"]]
+    lists = [s1[p]["kept"]["steps"] for p in pids]
+    merged, vocab = vocabulary(lists)
+    steps = sum(len(x) for x in lists)
+    in_vocab = collections.Counter()           # per problem: its steps whose action is in the vocabulary
+    for e in merged.values():
+        if e["action"] and key(e["action"]) in vocab:
+            for i, _ in e["uses"]:
+                in_vocab[i] += 1
+    per = {pids[i]: {"family": s1[pids[i]]["family"], "steps": len(lists[i]), "in_vocabulary": in_vocab[i]}
+           for i in range(len(lists))}
+    whole = [p for p, r in per.items() if r["in_vocabulary"] == r["steps"]]
+    by_kind = collections.Counter(e["action"]["kind"] for k, e in merged.items() if k in vocab)
+    summary = {"problems": len(lists), "steps": steps, "merged_actions": len(merged),
+               "vocabulary": len(vocab), "vocabulary_by_kind": dict(by_kind),
+               "used_once": sum(1 for e in merged.values() if len(e["problems"]) == 1),
+               "steps_in_vocabulary": sum(in_vocab.values()),
+               "problems_wholly_in_vocabulary": len(whole), "wholly": whole,
+               "reuse": collections.Counter(len(e["problems"]) for e in merged.values()).most_common()}
+    out = os.path.join(HERE, "runs", "vocab_stage2.json")
+    json.dump({"summary": summary, "per_problem": per,
+               "vocabulary": [{"action": e["action"], "problems": sorted(pids[i] for i in e["problems"]),
+                               "names": dict(e["names"])}
+                              for k, e in sorted(merged.items(), key=lambda kv: -len(kv[1]["problems"]))
+                              if k in vocab]},
+              open(out, "w"), indent=1, ensure_ascii=False)
+    print(json.dumps({k: v for k, v in summary.items() if k != "wholly"}, indent=1))
+    for p, r in per.items():
+        print(f"  {p:36s} {r['family']:8s} {r['in_vocabulary']:3d} of {r['steps']:3d} steps in the vocabulary")
+    print(f"-> {out}")
+
+
+# ---------------------------------------------------------------------------
+# Stage 3: held-out coverage, the gate (HRL_notes.md 5.6)
+
+STAGE3 = os.path.join(HERE, "runs", "vocab_stage3")
+STAGE3_PROMPT = os.path.join(PROMPTS, "decompose_restricted_v1.txt")
+FOLDS, FOLD_SEED_TEXT = 5, "HRL_notes 5.6 folds"
+
+
+def folds(probs):
+    """{pid: fold}: 5 folds over the training problems, stratified by family (4.4), by a fixed seed. Within each
+    family, problems are sorted, shuffled, and dealt out in turn."""
+    import random
+    rng = random.Random(int.from_bytes(hashlib.sha256(FOLD_SEED_TEXT.encode()).digest()[:8], "big"))
+    out, k = {}, 0
+    for fam in sorted({p[2] for p in probs}):
+        group = sorted((p[0], p[1]) for p in probs if p[2] == fam)
+        rng.shuffle(group)
+        for _, pid in group:
+            out[pid] = k % FOLDS
+            k += 1
+    return out
+
+
+def learned_vocabulary(s1, exclude_fold, fold_of):
+    """[action] built from the stage-1 decompositions of the problems outside one fold."""
+    pids = [p for p, r in s1.items() if r["kept"] and fold_of[p] != exclude_fold]
+    merged, keep = vocabulary([s1[p]["kept"]["steps"] for p in pids])
+    return [dict(e["action"], name=e["names"].most_common(1)[0][0]) for k, e in merged.items() if k in keep]
+
+
+def hand_vocabulary():
+    """[action]: stage 0's merge of the hand-written plans, the actions used by two or more (5.6, stage 3's
+    baseline, fixed before any run)."""
+    d = json.load(open(os.path.join(HERE, "runs", "vocab_stage0.json")))
+    return [dict(v["action"], name=max(v["names"], key=v["names"].get)) for v in d["vocabulary"] if v["problems"] >= 2]
+
+
+def vocabulary_text(actions):
+    """The vocabulary as the restricted prompt lists it: one JSON object per kind of step, in a fixed order."""
+    rows = sorted(actions, key=lambda a: (a["kind"], a["name"], key(a)))
+    return "\n".join(json.dumps({"name": a["name"], "kind": a["kind"], "lines": a["template"], "needs": a["needs"],
+                                 "adds": a["adds"]}, ensure_ascii=False) for a in rows)
+
+
+def fits(steps, keys):
+    """The steps (1-based) none of whose generalizations is an action of the vocabulary."""
+    return [k + 1 for k, s in enumerate(steps) if not any(key(a) in keys for a, _ in generalizations(s))]
+
+
+def cmd_stage3(args):
+    import rtl_eval
+    import subprocess
+    probs, cfg, tools = training_problems()
+    fold_of = folds(probs)
+    s1 = json.load(open(os.path.join(STAGE1, "stage1.json")))
+    hand = hand_vocabulary()
+    vocabs = {("hand", f): hand for f in range(FOLDS)}
+    for f in range(FOLDS):
+        vocabs[("learned", f)] = learned_vocabulary(s1, f, fold_of)
+    if args.only:
+        probs = [p for p in probs if p[1] in args.only.split(",")]
+    if args.action in ("build", "generate"):
+        jobs = []
+        for bench, pid, fam, problem, ad in probs:
+            for cond in ("learned", "hand"):
+                d = os.path.join(STAGE3, cond, bench, pid)
+                os.makedirs(d, exist_ok=True)
+                body = request_body(problem, STAGE3_PROMPT, vocabulary=vocabulary_text(vocabs[(cond, fold_of[pid])]))
+                req, gen = os.path.join(d, "request.json"), os.path.join(d, "gen.json")
+                if not os.path.exists(req) or open(req).read() != body:
+                    if os.path.exists(gen):
+                        sys.exit(f"error: {req} would change, and samples exist; move the run aside first")
+                    with open(req, "w") as fh:
+                        fh.write(body)
+                if os.path.exists(gen):
+                    g = json.load(open(gen))
+                    if g.get("n") == SAMPLES and g.get("request_sha256") == rtl_eval.sha256_file(req):
+                        continue
+                jobs.append({"request": req, "out_dir": d})
+        os.makedirs(STAGE3, exist_ok=True)
+        meta = {"protocol": "HRL_notes.md 5.6, stage 3", "prompt": os.path.relpath(STAGE3_PROMPT, ROOT),
+                "prompt_sha256": rtl_eval.sha256_file(STAGE3_PROMPT), "config": PROPOSER,
+                "config_sha256": rtl_eval.sha256_file(os.path.join(ROOT, PROPOSER)), "samples": SAMPLES,
+                "folds": fold_of, "vocabulary_sizes": {f"{c}/{f}": len(v) for (c, f), v in vocabs.items()}}
+        json.dump(meta, open(os.path.join(STAGE3, "run.json"), "w"), indent=1)
+        print(f"{len(jobs)} requests to generate, {SAMPLES} samples each; vocabulary sizes "
+              f"{meta['vocabulary_sizes']}", flush=True)
+        if args.action == "generate" and jobs:
+            batch = os.path.join(STAGE3, "batch.json")
+            json.dump(jobs, open(batch, "w"), indent=1)
+            cmd = [os.path.join(ROOT, cfg["executor"]["binary"]), "--batch", batch, "--config",
+                   os.path.join(ROOT, PROPOSER), "--n", str(SAMPLES)]
+            if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode != 0:
+                sys.exit("error: the executor failed; rerun to resume")
+        return
+    rows = {}                                  # check
+    for bench, pid, fam, problem, ad in probs:
+        rows[pid] = {"bench": bench, "family": fam, "fold": fold_of[pid]}
+        for cond in ("learned", "hand"):
+            keys = {key(a) for a in vocabs[(cond, fold_of[pid])]}
+            d = os.path.join(STAGE3, cond, bench, pid)
+            tried, kept = [], None
+            for i in range(SAMPLES):
+                path = os.path.join(d, f"sample_{i:02d}.response.txt")
+                if not os.path.exists(path):
+                    break
+                reply = open(path, errors="replace").read()
+                try:
+                    steps = parse_steps(reply)
+                except ValueError as e:
+                    stage = "declined" if re.fullmatch(r"\s*(```(json)?\s*)?\[\s*\]\s*(```)?\s*", reply) else "parse"
+                    tried.append({"sample": i, "stage": stage, "detail": str(e)})
+                    continue
+                off = fits(steps, keys)
+                if off:
+                    tried.append({"sample": i, "stage": "off_vocabulary", "detail": f"{len(off)} steps fit no kind, first {off[0]}"})
+                    continue
+                stage, detail, _ = check_sample(reply, problem, ad, tools, cfg)
+                tried.append({"sample": i, "stage": stage, "detail": detail})
+                if stage == "pass":
+                    kept = {"sample": i, "steps": steps}
+                    break
+            rows[pid][cond] = {"tried": [t["stage"] for t in tried], "covered": kept is not None, "kept": kept}
+        print(f"  {bench:16s} {pid:36s} fold {fold_of[pid]}  learned {'COVERED' if rows[pid]['learned']['covered'] else '-':8s}"
+              f" {rows[pid]['learned']['tried']}  hand {'COVERED' if rows[pid]['hand']['covered'] else '-':8s}"
+              f" {rows[pid]['hand']['tried']}", flush=True)
+    cov = {c: sum(r[c]["covered"] for r in rows.values()) for c in ("learned", "hand")}
+    out = os.path.join(STAGE3, "stage3.json")
+    json.dump({"coverage": cov, "problems": len(rows), "gate_passed": cov["learned"] > cov["hand"], "rows": rows},
+              open(out, "w"), indent=1, ensure_ascii=False)
+    print(f"held-out coverage: learned {cov['learned']} of {len(rows)}, hand-written {cov['hand']} of {len(rows)}; "
+          f"gate {'PASSED' if cov['learned'] > cov['hand'] else 'NOT passed'} -> {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -521,8 +703,12 @@ def main():
     s = sub.add_parser("stage1", help="the training references rewritten as steps")
     s.add_argument("action", choices=("build", "generate", "check"))
     s.add_argument("--only", help="comma-separated problem ids")
+    sub.add_parser("stage2", help="the decomposed steps merged into a vocabulary")
+    s = sub.add_parser("stage3", help="held-out coverage by cross-validation, learned against hand-written")
+    s.add_argument("action", choices=("build", "generate", "check"))
+    s.add_argument("--only", help="comma-separated problem ids")
     args = ap.parse_args()
-    {"stage0": cmd_stage0, "stage1": cmd_stage1}[args.cmd](args)
+    {"stage0": cmd_stage0, "stage1": cmd_stage1, "stage2": cmd_stage2, "stage3": cmd_stage3}[args.cmd](args)
 
 
 if __name__ == "__main__":
