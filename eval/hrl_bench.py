@@ -67,15 +67,18 @@ PROBLEMS = {
     "Prob129_ece241_2013_q8": ("verilog-eval-v2", "mealy_detector", "g2_vote"),
 }
 FALLBACK = {"verilog-eval-v2": os.path.join(HERE, "runs", "direct_rules"),
-            "rtllm-2": os.path.join(HERE, "runs", "direct")}
+            "rtllm-2": os.path.join(HERE, "runs", "direct"),
+            # ScaleBench uses VerilogEval's template, and falls back to its rules-on prompt (HRL_notes.md 4.4, M1).
+            "scalebench": os.path.join(HERE, "runs", "direct_rules_scalebench")}
 VOTES = 20
+ROUTES = os.path.join(OUT, "routes.json")     # --routes picks another set of routed problems, such as §4.4's test split
+FAMILIES = ("wrap_counter", "table_fsm", "mealy_detector")
 
 
 def routes():
-    path = os.path.join(OUT, "routes.json")
-    if not os.path.exists(path):
-        sys.exit(f"error: {path} missing; run `route` first")
-    return json.load(open(path))
+    if not os.path.exists(ROUTES):
+        sys.exit(f"error: {ROUTES} missing; run `route` first")
+    return json.load(open(ROUTES))
 
 
 def family_of(problem_text):
@@ -95,9 +98,11 @@ def family_of(problem_text):
 
 def case_of(pid, r, cfg):
     """The chooser's problem: the agreed facts, and the benchmark's own description. The family that picks the
-    reduced domain is read off the facts (family_of); PROBLEMS only says which problems are in scope."""
-    bench, listed, _ = PROBLEMS[pid]
+    reduced domain is read off the facts (family_of); PROBLEMS only says which problems are in scope. A problem
+    routed by `route-manifest` (not in PROBLEMS) has only the family its facts name."""
+    bench = r["bench"]
     family = family_of(r["problem"])
+    listed = PROBLEMS[pid][1] if pid in PROBLEMS else r["family"]
     if family != listed:
         sys.exit(f"error: {pid}: the facts give family {family}, the problem list {listed}")
     spec = rtl_eval.bench_adapter(cfg, bench).load(pid).extra["spec"]
@@ -120,6 +125,31 @@ def cmd_route(args, cfg, tools):
         json.dump(out, f, indent=1)
     print(f"{sum(r['route'] == 'plan' for r in out.values())} of {len(out)} problems have an agreed plan; "
           f"written to {OUT}/routes.json")
+
+
+def cmd_route_manifest(args, cfg, tools):
+    """Route every problem of a manifest by the agreement rule on its saved translations (pipeline_translation_<tag>),
+    as `route` does for PROBLEMS. A problem goes to the lists only if its agreed facts name one of the three families
+    (family_of); otherwise it falls back on every sample. No testbench is read."""
+    base = pipeline.TRANSLATION
+    pipeline.TRANSLATION = base + "_" + args.tag
+    ctx = translate.setup(os.path.abspath(args.config), os.path.abspath(args.manifest))
+    out = {}
+    for bench, pid, _ in ctx["pairs"]:
+        r = pipeline.route(bench, pid, ctx, votes=VOTES)
+        family = family_of(r["problem"]) if r["route"] == "plan" else None
+        route = "plan" if family in FAMILIES else "direct"
+        reason = r.get("reason", "") if route == "plan" or r["route"] != "plan" else \
+            "an agreed plan, but its facts name none of the three families"
+        out[pid] = {"bench": bench, "family": family, "translations": pipeline.TRANSLATION, "route": route,
+                    "status": r.get("status"), "reason": reason, "groups": r.get("ballot", {}).get("groups"),
+                    "problem": r.get("problem")}
+        print(f"  {bench:16s} {pid:36s} {str(family):15s} {route:6s} {reason}", flush=True)
+    pipeline.TRANSLATION = base
+    os.makedirs(os.path.dirname(ROUTES), exist_ok=True)
+    with open(ROUTES, "w") as f:
+        json.dump(out, f, indent=1)
+    print(f"{sum(r['route'] == 'plan' for r in out.values())} of {len(out)} problems go to the lists; written to {ROUTES}")
 
 
 def cmd_check(args, cfg, tools):
@@ -218,7 +248,8 @@ def cmd_convert(args, cfg, tools):
             if v and v["stage"] == "finished":
                 steps = [(s, list(a)) for s, a in lg.answer_steps("```\n" + "\n".join(v["list"]) + "\n```")[0]]
                 code = "\n".join(p.code(p.plan(steps)))
-                text = f"[BEGIN]\n{code}\n[DONE]\n" if bench == "verilog-eval-v2" else f"```verilog\n{code}\n```\n"
+                text = f"[BEGIN]\n{code}\n[DONE]\n" if bench in ("verilog-eval-v2", "scalebench") \
+                    else f"```verilog\n{code}\n```\n"
                 with open(target, "w") as f:
                     f.write(text)
                 samples.append({"finish_reason": "list", "generated_tokens": 0, "source": "list"})
@@ -242,8 +273,12 @@ def cmd_convert(args, cfg, tools):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--config", default=os.path.join(HERE, "eval_config.json"))
+    ap.add_argument("--routes", help=f"the routed problems (default {ROUTES})")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("route")
+    s = sub.add_parser("route-manifest", help="route a manifest's problems from saved translations")
+    s.add_argument("--manifest", required=True)
+    s.add_argument("--tag", required=True, help="the translations: eval/runs/pipeline_translation_<tag>")
     sub.add_parser("check")
     s = sub.add_parser("lists")
     s.add_argument("--tag", required=True)
@@ -258,8 +293,11 @@ def main():
     args = ap.parse_args()
     if getattr(args, "out", None):
         args.out = os.path.abspath(args.out)
+    if args.routes:
+        globals()["ROUTES"] = os.path.abspath(args.routes)
     cfg, tools = rtl_eval.load_config(os.path.abspath(args.config))
-    {"route": cmd_route, "check": cmd_check, "lists": cmd_lists, "convert": cmd_convert}[args.cmd](args, cfg, tools)
+    {"route": cmd_route, "route-manifest": cmd_route_manifest, "check": cmd_check, "lists": cmd_lists,
+     "convert": cmd_convert}[args.cmd](args, cfg, tools)
 
 
 if __name__ == "__main__":

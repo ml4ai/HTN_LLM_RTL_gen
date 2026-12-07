@@ -1,0 +1,163 @@
+{
+ "description": "HRL_notes.md 4.4: the 25 test problems of the split (eval/splits/benchmark_split.json), translated at milestone M1 and after; sealed before.",
+ "domain": "rtl_designs/rtl_domain.hddl",
+ "planner": {
+  "binary": "build/apps/planners/MCTS_planner",
+  "score_fun": "simple",
+  "iterations": 100,
+  "simulations": 1,
+  "seed": 1
+ },
+ "problems": [
+  {
+   "bench": "rtllm-2",
+   "pid": "calendar",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_div",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "freq_divbyfrac",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "rtllm-2",
+   "pid": "traffic_light",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "clock_divider_output_taps",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "four_bit_pattern_sequence_generator",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "loadable_eight_bit_counter",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "three_channel_countdown_timer",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "dma_tdsp_bus_arbiter",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "lcd_command_controller",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "lcd_command_sequencer",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ultrasonic_pulse_counter_fsm",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "ultrasonic_sensor_controller",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "scalebench",
+   "pid": "zero_length_encoding_fsm",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob075_counter_2bc",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob080_timer",
+   "role": "test",
+   "family": "counter"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob088_ece241_2014_q5b",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob089_ece241_2014_q5a",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob095_review2015_fsmshift",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob127_lemmings1",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob128_fsm_ps2",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob137_fsm_serial",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob146_fsm_serialdata",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob149_ece241_2013_q4",
+   "role": "test",
+   "family": "fsm"
+  },
+  {
+   "bench": "verilog-eval-v2",
+   "pid": "Prob154_fsm_ps2data",
+   "role": "test",
+   "family": "fsm"
+  }
+ ]
+}
