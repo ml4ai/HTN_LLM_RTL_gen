@@ -77,10 +77,11 @@ def generalizations(step, limit=64):
     them; each choice is one generalization, and the merge picks among them
     (merge). instantiate(action, binding) gives the step back for each."""
     binding, where = [], collections.defaultdict(list)
+    lists = step.get("lists", {})                 # list slots (5.7): marker -> (values, separator)
     for fact in step["needs"]:
         for a in fact[1:]:
             where[a].append(f"s{len(binding)}")
-            binding.append(a)
+            binding.append(list(lists[a][0]) if a in lists else a)
     # Numbers: a width object (bitsN) is a width, a value object (nN) a value, a plain number either.
     nums = {"w": collections.defaultdict(list), "v": collections.defaultdict(list)}
     for a, ss in where.items():
@@ -135,6 +136,8 @@ def generalizations(step, limit=64):
                 return f"{one(m.group(1), 'w')}'{m.group(2)}{v}"
             return one(m.group(0), "any")
         template = [TOKEN.sub(sub_token, line) for line in step["template"]]
+        for marker, (_, sep) in lists.items():        # a list marker becomes its list slot, with its separator
+            template = [line.replace(marker, f"{L}{where[marker][0]}*{sep}{R}") for line in template]
         k = iter(range(len(binding)))
         needs = [[f[0]] + [f"{L}s{next(k)}{R}" for _ in f[1:]] for f in step["needs"]]
         adds = [[f[0]] + [f"{L}{where[a][0]}{R}" if a in where else a for a in f[1:]] for f in step["adds"]]
@@ -166,6 +169,8 @@ def instantiate(action, binding):
     """The step an action comes to under a binding of its slots. ⟨s0⟩ is the
     argument itself; ⟨s0#⟩ the number it stands for, and ⟨s0#-1⟩ one less."""
     def fill_line(line):
+        line = re.sub(L + r"s(\d+)\*([^" + R + r"]*)" + R, lambda m: m.group(2).join(binding[int(m.group(1))]), line)
+
         def one(m):
             v = binding[int(m.group(1))]
             if m.group(2) is None:
@@ -175,6 +180,86 @@ def instantiate(action, binding):
     facts = lambda pats: [[f[0]] + [binding[int(a[2:-1])] if a.startswith(L) else a for a in f[1:]] for f in pats]
     return {"kind": action["kind"], "template": [fill_line(x) for x in action["template"]],
             "needs": facts(action["needs"]), "adds": facts(action["adds"])}
+
+
+SEPARATORS = (", ", ",", " | ", " ")
+DECL = re.compile(r"^\s*(?:reg|wire|logic|integer|genvar|localparam|parameter)\b(.*)$")
+
+
+def listify(step):
+    """The step with list slots (5.7): needed facts that repeat with one argument varying (port m clk, port m rst,
+    port m q) become one fact whose varying argument is a list, wherever a line holds the values joined by a
+    separator in that order ("clk, rst, q"). The joined text is replaced by a marker, which generalization turns
+    into a list slot ⟨sK*, ⟩. A step with no such repeat is returned unchanged."""
+    needs, lists, template = list(step["needs"]), dict(step.get("lists", {})), list(step["template"])
+    groups = collections.defaultdict(list)
+    for i, f in enumerate(needs):
+        groups[(f[0], len(f))].append(i)
+    drop = set()
+    for (pred, n), idx in groups.items():
+        if len(idx) < 2 or n < 2:
+            continue
+        facts = [needs[i] for i in idx]
+        varying = [j for j in range(1, n) if len({f[j] for f in facts}) > 1]
+        if len(varying) != 1:
+            continue
+        j = varying[0]
+        values = [f[j] for f in facts]
+        for sep in SEPARATORS:
+            joined = sep.join(values)
+            pat = re.compile(r"(?<![A-Za-z0-9_$])" + re.escape(joined) + r"(?![A-Za-z0-9_$])")
+            if any(pat.search(line) for line in template):
+                marker = f"{L}LIST{len(lists)}{R}"
+                template = [pat.sub(marker, line) for line in template]
+                lists[marker] = (values, sep)
+                needs[idx[0]] = facts[0][:j] + [marker] + facts[0][j + 1:]
+                drop |= set(idx[1:])
+                break
+    if not lists:
+        return step
+    return dict(step, needs=[f for i, f in enumerate(needs) if i not in drop], template=template, lists=lists)
+
+
+def canonical(steps):
+    """The steps with internal names made canonical (5.7): an identifier a step declares (reg, wire, logic,
+    integer, genvar, localparam, parameter) that is not a design value is renamed by order of first declaration
+    in the module, r0, r1, ... in its lines and its facts. Design values are the arguments of the design's facts
+    (problem_facts). Returns (steps, the renaming)."""
+    design = {a for f in problem_facts(steps) for a in f[1:]}
+    order = []
+    for s in steps:
+        for line in s["template"]:
+            m = DECL.match(line)
+            if not m:
+                continue
+            body = re.sub(r"\[[^\]]*\]", " ", m.group(1))
+            for part in body.split(","):
+                part = part.split("=")[0].strip().rstrip(";").strip()
+                names = re.findall(r"[A-Za-z_][A-Za-z0-9_$]*", part)
+                names = [x for x in names if x not in KEYWORDS and x not in ("signed", "unsigned")]
+                if names:
+                    name = names[-1]
+                    if name not in design and name not in order:
+                        order.append(name)
+    ren = {name: f"r{i}" for i, name in enumerate(order)}
+    if not ren:
+        return steps, ren
+    pat = re.compile(r"(?<![A-Za-z0-9_$])(" + "|".join(map(re.escape, sorted(ren, key=len, reverse=True)))
+                     + r")(?![A-Za-z0-9_$])")
+    sub = lambda text: pat.sub(lambda m: ren[m.group(1)], text)
+    out = [dict(s, template=[sub(x) for x in s["template"]],
+                needs=[[f[0]] + [ren.get(a, a) for a in f[1:]] for f in s["needs"]],
+                adds=[[f[0]] + [ren.get(a, a) for a in f[1:]] for f in s["adds"]]) for s in steps]
+    return out, ren
+
+
+def prepare(steps, names=False, lists=False):
+    """A decomposition made ready for the merge, with 5.7's canonical names and list slots as asked."""
+    if names:
+        steps, _ = canonical(steps)
+    if lists:
+        steps = [listify(s) for s in steps]
+    return steps
 
 
 def merge(step_lists):
@@ -458,9 +543,17 @@ def check_sample(reply, problem, ad, tools, cfg):
     return "pass", "", steps
 
 
+def use_version(version):
+    """Point stage 1's paths at a prompt version: v1 (5.6) or v2 (5.7), each with its own run directory."""
+    global STAGE1, STAGE1_PROMPT
+    STAGE1 = os.path.join(HERE, "runs", "vocab_stage1" + ("" if version == "v1" else "_" + version))
+    STAGE1_PROMPT = os.path.join(PROMPTS, f"decompose_{version}.txt")
+
+
 def cmd_stage1(args):
     import rtl_eval
     import subprocess
+    use_version(args.version)
     probs, cfg, tools = training_problems()
     if args.only:
         probs = [p for p in probs if p[1] in args.only.split(",")]
@@ -469,7 +562,7 @@ def cmd_stage1(args):
         for bench, pid, fam, problem, ad in probs:
             d = os.path.join(STAGE1, bench, pid)
             os.makedirs(d, exist_ok=True)
-            body = request_body(problem)
+            body = request_body(problem, STAGE1_PROMPT)    # the version's prompt (a default argument would be v1's)
             req, gen = os.path.join(d, "request.json"), os.path.join(d, "gen.json")
             if not os.path.exists(req) or open(req).read() != body:
                 if os.path.exists(gen):
@@ -695,6 +788,94 @@ def cmd_stage3(args):
           f"gate {'PASSED' if cov['learned'] > cov['hand'] else 'NOT passed'} -> {out}")
 
 
+# ---------------------------------------------------------------------------
+# §5.7 (§5.6 v2): stage 0 v2, and coverage by membership
+
+HAND_EXPRESSES = 20      # 5.7: the training problems written for the hand-written domain; none of the other 21
+
+
+def expressed(steps):
+    """The module a prepared decomposition comes to through its own actions: each step generalized and
+    instantiated again, lists filled in. Checks that canonical names and list slots keep behaviour."""
+    return render([dict(s, template=instantiate(*generalizations(s)[0])["template"]) for s in steps])
+
+
+def membership(s1, fold_of, names, lists):
+    """{pid: covered} for 5.7's stage 3 v2: a held-out problem is covered when every step of its own stage-1
+    decomposition (prepared alike) is an instance of an action in the vocabulary built from the other folds.
+    A problem with no decomposition is not covered."""
+    prepared = {p: prepare(r["kept"]["steps"], names, lists) for p, r in s1.items() if r["kept"]}
+    out = {}
+    for f in range(FOLDS):
+        _, keep = vocabulary([steps for p, steps in prepared.items() if fold_of[p] != f])
+        for p in fold_of:
+            if fold_of[p] == f:
+                out[p] = p in prepared and not fits(prepared[p], keep)
+    return out
+
+
+def cmd_stage0v2(args):
+    import learn_family as lf
+    import learn_ground as lg
+    import tempfile
+    probs, cfg, tools = training_problems()
+    report = {}
+    # 1. The 222 hand-written plans, with canonical names and list slots, must still render and pass.
+    ctx = {"actions": lg.action_forms(open(lf.DOMAIN).read()),
+           "gloss": json.load(open(os.path.join(ROOT, "rtl_designs", "rtl_domain_gloss.json")))["actions"]}
+    ok = total = 0
+    for family in ("wrap_counter", "table_fsm", "mealy_detector"):
+        train, held = lf.split(family)
+        for case in train + held:
+            steps, _, _ = convert(family, case, ctx)
+            total += 1
+            ok += lf.simulate(expressed(prepare(steps, True, True)), case["tb"], tools) is None
+    report["hand_plans_pass_with_names_and_lists"] = f"{ok} of {total}"
+    print("hand-written plans, with canonical names and list slots:", report["hand_plans_pass_with_names_and_lists"], flush=True)
+    # 2. The 25 stage-1 v1 decompositions, with canonical names and list slots, must still pass their checks.
+    s1 = json.load(open(os.path.join(STAGE1, "stage1.json")))
+    by = {p[1]: p for p in probs}
+    ok, bad = 0, []
+    for pid, r in s1.items():
+        if not r["kept"]:
+            continue
+        bench, _, fam, problem, ad = by[pid]
+        with tempfile.TemporaryDirectory() as w:
+            v = os.path.join(w, "steps.v")
+            with open(v, "w") as fh:
+                fh.write(expressed(prepare(r["kept"]["steps"], True, True)))
+            with tempfile.TemporaryDirectory() as w2:
+                passed, code, _ = ad.functional(problem, v, w2, tools, cfg["timeouts_s"])
+        ok += passed
+        if not passed:
+            bad.append((pid, code))
+    report["v1_decompositions_pass_with_names_and_lists"] = f"{ok} of {sum(1 for r in s1.values() if r['kept'])}"
+    report["v1_not_passing"] = bad
+    print("v1 decompositions, with canonical names and list slots:", report["v1_decompositions_pass_with_names_and_lists"], bad, flush=True)
+    # 3. The v1 decompositions merged four ways, and their coverage by membership (a measurement, 5.7).
+    fold_of = folds(probs)
+    new = {p[1] for p in probs if not any(q["pid"] == p[1] and q["used"] for q in
+                                          json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))["train"])}
+    report["variants"] = {}
+    for names, lists in ((False, False), (True, False), (False, True), (True, True)):
+        prepared = [prepare(r["kept"]["steps"], names, lists) for r in s1.values() if r["kept"]]
+        merged, keep = vocabulary(prepared)
+        covered = membership(s1, fold_of, names, lists)
+        in_vocab = sum(1 for steps in prepared for s in steps if not fits([s], keep))
+        row = {"merged_actions": len(merged), "vocabulary": len(keep),
+               "steps_in_vocabulary": f"{in_vocab} of {sum(len(x) for x in prepared)}",
+               "wholly_in_vocabulary": sum(1 for steps in prepared if not fits(steps, keep)),
+               "held_out_covered": sum(covered.values()),
+               "held_out_covered_new": sum(v for p, v in covered.items() if p in new),
+               "covered": sorted(p for p, v in covered.items() if v)}
+        label = f"names={names}, lists={lists}"
+        report["variants"][label] = row
+        print(label, json.dumps(row), flush=True)
+    out = os.path.join(HERE, "runs", "vocab_stage0v2.json")
+    json.dump(report, open(out, "w"), indent=1)
+    print(f"-> {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -703,12 +884,15 @@ def main():
     s = sub.add_parser("stage1", help="the training references rewritten as steps")
     s.add_argument("action", choices=("build", "generate", "check"))
     s.add_argument("--only", help="comma-separated problem ids")
+    s.add_argument("--version", choices=("v1", "v2"), default="v1", help="the prompt: v1 (5.6) or v2 (5.7)")
     sub.add_parser("stage2", help="the decomposed steps merged into a vocabulary")
     s = sub.add_parser("stage3", help="held-out coverage by cross-validation, learned against hand-written")
     s.add_argument("action", choices=("build", "generate", "check"))
     s.add_argument("--only", help="comma-separated problem ids")
+    sub.add_parser("stage0v2", help="5.7's canonical names and list slots, checked, and the v1 steps re-merged")
     args = ap.parse_args()
-    {"stage0": cmd_stage0, "stage1": cmd_stage1, "stage2": cmd_stage2, "stage3": cmd_stage3}[args.cmd](args)
+    {"stage0": cmd_stage0, "stage1": cmd_stage1, "stage2": cmd_stage2, "stage3": cmd_stage3,
+     "stage0v2": cmd_stage0v2}[args.cmd](args)
 
 
 if __name__ == "__main__":
