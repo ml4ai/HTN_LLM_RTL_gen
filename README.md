@@ -1,3 +1,132 @@
+# HTN-guided RTL generation with a local LLM
+
+This repository extends the MCTS HTN planner developed for ToMCAT
+(documented from [Build Requirements](#build-requirements) on) into a system
+that writes Verilog. The planner is the environment and the option library of
+a hierarchical reinforcement-learning loop: it offers the legal next design
+steps, a frozen local LLM (Qwen2.5-Coder-32B, run with llama.cpp) chooses among
+them with the help of a small learned scorer, and fixed templates turn the
+chosen steps into a module. Everything is measured on actual benchmark
+problems (VerilogEval v2, RTLLM 2.0 and ScaleBench), with a training/test split
+fixed before any run.
+
+- [How to navigate the repository](#how-to-navigate-the-repository)
+- [Training, at a glance](#training-at-a-glance)
+- [Evaluation, at a glance](#evaluation-at-a-glance)
+- [Where to start reading](#where-to-start-reading)
+
+## How to navigate the repository
+
+| Where | What it holds |
+|---|---|
+| `apps/planners/MCTS_planner.cpp` | The HTN planner. It plans one problem, or with `--serve` stays running and plans request after request |
+| `lib/` | The planner's library: HDDL parsing, the knowledge base, the MCTS search |
+| `rtl_designs/` | The RTL design domain: `rtl_domain.hddl` (actions, tasks and methods), `plan_to_verilog.py` (one Verilog template per action), `rtl_domain_gloss.json` (one sentence per action), `problem_compiler.py` and `state_encoding.py` (facts computed before planning), `problem_guide.txt` and `exemplars/` (the translation prompt). See [rtl_designs/README.md](rtl_designs/README.md) |
+| `executor/` | The local LLM: frozen configurations (`executor_config.json`, `proposer_config.json`, `decompose_config.json`), and C++ wrappers over llama.cpp that sample replies and score menu entries. See [executor/README.md](executor/README.md) |
+| `eval/` | Everything that trains and measures the system, in Python. See [eval/README.md](eval/README.md) and the table below |
+| `eval/splits/` | The benchmark collection (`collection.json`, every problem placed by hand), the training/test split (`benchmark_split.json`, made once), and the manifests |
+| `eval/prompts/` | Versioned prompts for learning a vocabulary from reference modules |
+| `domains/`, `test/`, `apps/bench/` | The original planner's test domains, unit tests and benchmarks |
+
+The main files in `eval/`:
+
+| Stage | Files |
+|---|---|
+| The step-by-step loop | `learn_steps.py` (menus of legal steps, their rules, building step lists), `learn_ground.py`, `learn_family.py` (the planner's interface, the reward) |
+| The scorer | `menu_data.py` (features of menu entries), `rollouts.py` (value labels), `scorer.py` (training, and scoring at run time) |
+| Options | `lift.py`, `lift_loops.py`, `learned_domain.py` (passing step lists turned into new methods) |
+| A vocabulary from references | `vocab.py` (the step format, the merge into actions, coverage), with `prompts/` |
+| Translation | `translate.py`, `pipeline.py` (a description into facts, twenty times, with an agreement rule) |
+| Benchmarks and the harness | `rtl_eval.py` (generate, evaluate, report, compare), `benchmarks.py`, `scalebench.py`, `checks.py`, `passk.py`, `eval_config.json` (every setting pinned) |
+| The system on benchmark problems | `hrl_bench.py` (route, build lists, convert to the harness's format), `split.py` |
+
+Run outputs go to `eval/runs/`, which git ignores.
+
+## Training, at a glance
+
+Training uses only the training split of the benchmark problems. Each
+training problem brings its description, its reference module and its check
+(a testbench, or for ScaleBench a proof of equivalence). Steps marked **LLM**
+call the local model; every other step is deterministic.
+
+```mermaid
+flowchart TB
+  A["Training split: 41 benchmark problems<br/>description · reference module · check"]
+
+  subgraph V["1 · Learn a vocabulary from the reference modules"]
+    B["LLM rewrites each reference as small steps:<br/>its Verilog lines, the design facts they use, one sentence"]
+    C{"Do the steps re-render a module<br/>that passes the problem's check?"}
+    D["Merge: generalize the steps into actions with slots,<br/>keep the actions two or more problems share"]
+  end
+
+  E[("HTN domain<br/>facts · actions · templates · methods")]
+
+  subgraph L["2 · Learn to choose steps"]
+    F["LLM translates the description into facts,<br/>20 times; a plan is used only if most agree"]
+    G["HTN planner: the menu of legal next steps"]
+    H["Chooser: the frozen LLM's preference<br/>plus the learned scorer picks one step"]
+    I["Templates render the module;<br/>the problem's check gives the reward"]
+    J["Rollouts label the menu states;<br/>the scorer is trained on them"]
+    K["Lifter: passing step lists<br/>become new methods (options)"]
+  end
+
+  A --> B --> C
+  C -- "no: next sample, up to 5" --> B
+  C -- yes --> D --> E
+  A --> F --> G
+  E --> G
+  G --> H
+  H -- "until the module is closed" --> G
+  H --> I --> J --> H
+  I --> K --> E
+```
+
+Today the domain in use is still the hand-written one in `rtl_designs/`.
+Learning it from the training references (part 1) is in progress. The
+chooser combines the model's log-probability of each entry with the scorer's
+score, as softmax((log p + w · score) / T). The weight w and every other
+setting are chosen by cross-validation on the training split.
+
+## Evaluation, at a glance
+
+A test problem gives the system nothing but its description. The test split
+is sealed until a milestone named in advance, and each milestone runs once.
+
+```mermaid
+flowchart TB
+  T["Test problem: its description only"]
+  U["LLM translates it into facts, 20 times"]
+  V{"Do most translations agree on a plan,<br/>in a family the domain knows?"}
+  W["Planner menus and the frozen chooser<br/>build 20 step lists"]
+  X["Templates render 20 modules"]
+  Y["Fall-back: the direct prompt, 20 samples<br/>(plain or with VerilogEval's rules, chosen on the training split)"]
+  Z["Harness: syntax (Icarus Verilog), function (the benchmark's testbench,<br/>or for ScaleBench proven equivalence), synthesis (Yosys)"]
+  P["pass@1, @5 and @10, paired by problem against<br/>the direct and rules-on prompts, with bootstrap intervals"]
+
+  T --> U --> V
+  V -- yes --> W --> X --> Z
+  V -- no --> Y --> Z
+  W -. "a list that dead-ends takes that sample's fall-back" .-> Y
+  Z --> P
+```
+
+Every sample is single-pass: nothing checks a module and retries before it is
+returned. The direct and rules-on prompts use the same model, settings and
+harness, so the comparison isolates what the planner adds.
+
+## Where to start reading
+
+1. The two diagrams above.
+2. [eval/README.md](eval/README.md): the harness and each stage, in order.
+3. [rtl_designs/README.md](rtl_designs/README.md): the domain, and how a plan becomes Verilog.
+4. `eval/learn_steps.py`, class `Problem`: how a menu of legal steps is built and checked.
+5. [executor/README.md](executor/README.md): how the local model is run and pinned.
+
+The research notes that record each experiment's protocol and results are kept
+outside the repository.
+
+---
+
 # tomcat-planrec
 Code for the MCTS Hierarchical Task Network (HTN) planner developed for ToMCAT.
 

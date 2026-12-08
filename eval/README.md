@@ -26,6 +26,10 @@ syntactically valid and functionally correct, on **VerilogEval v2**
 | `menu_data.py` | Menu states from every logged step-list run, with each entry's outcomes and features: a scorer's training data (below) |
 | `scorer.py` | A Bradley–Terry scorer over menu entries, after the MR reward model of `gp_reward-priors` (below) |
 | `rollouts.py` | Values of competing menu entries by rollouts from them: cleaner labels for the scorer (below) |
+| `hrl_bench.py` | The system on actual benchmark problems: route each problem by its translations, build the chooser's step lists, convert them (with the fall-back) into this harness's format |
+| `split.py`, `splits/` | The benchmark collection placed by hand, and the training/test split made once from it |
+| `scalebench.py` | ScaleBench for the harness: the verdict is proven equivalence; a testbench made from the interface gives training rewards |
+| `vocab.py`, `prompts/` | A vocabulary of facts, actions and templates learned from the training split's reference modules |
 | `benchmarks.py` | Per benchmark: problems, prompt template, code extraction, golden reference, functional test |
 | `checks.py` | Icarus Verilog and Yosys: syntax, compile-and-simulate, synthesis, the stuck-at-0 stub |
 | `passk.py` | The estimator, ladders, the syntax/conditional split, bootstrap, McNemar |
