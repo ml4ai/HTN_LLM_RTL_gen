@@ -31,6 +31,7 @@ Verilog.
 
 import argparse
 import collections
+import itertools
 import difflib
 import hashlib
 import json
@@ -67,7 +68,36 @@ def numeric(atom):
     return int(m.group(1)) if m else None
 
 
+LITERALS = False   # 5.11, addition (b): a number matching a fact may also stay a literal
+_GEN_CACHE = {}
+
+
 def generalizations(step, limit=64):
+    """Every way of generalizing the step (generalizations_with). With LITERALS (5.11, addition (b)), also every
+    way of keeping some of the numbers that match facts as literals, chosen per value, not per occurrence; the
+    merge's max-count rule chooses among them as among ambiguous slots."""
+    if not LITERALS:
+        return generalizations_with(step, limit)
+    k = json.dumps(step, sort_keys=True, ensure_ascii=False)
+    if k in _GEN_CACHE:
+        return _GEN_CACHE[k]
+    fact_nums = {numeric(a) for f in step["needs"] for a in f[1:] if numeric(a) is not None}
+    text_nums = {int(t) for line in step["template"] for t in re.findall(r"(?<![A-Za-z_$'0-9])\d+(?![A-Za-z_$])", line)}
+    vals = sorted(fact_nums & text_nums)
+    subsets = [frozenset(c) for n in range(len(vals) + 1) for c in itertools.combinations(vals, n)] \
+        if len(vals) <= 4 else [frozenset()] + [frozenset([v]) for v in vals] + [frozenset(vals)]
+    out, seen = [], set()
+    for lit in subsets:
+        for a, b in generalizations_with(step, limit, lit):
+            kk = json.dumps([a, b], ensure_ascii=False)
+            if kk not in seen:
+                seen.add(kk)
+                out.append((a, b))
+    _GEN_CACHE[k] = out
+    return out
+
+
+def generalizations_with(step, limit=64, literal=frozenset()):
     """Every way of generalizing the step: a list of (action, binding).
 
     Each argument of each needed fact is its own slot, s0, s1, ... in order,
@@ -93,6 +123,8 @@ def generalizations(step, limit=64):
         """The slots an occurrence of token t could stand for, as (slot, suffix). The width of a sized
         literal (the 4 of 4'd9) can only be a width; its digits, if decimal, only a value; a plain number
         either, or one less than a width (the 3 of [3:0])."""
+        if t.isdigit() and int(t) in literal:
+            return []
         if role == "any" and t in where:
             return [(s, "") for s in where[t]]
         if t.isdigit():
@@ -138,6 +170,8 @@ def generalizations(step, limit=64):
         template = [TOKEN.sub(sub_token, line) for line in step["template"]]
         for marker, (_, sep) in lists.items():        # a list marker becomes its list slot, with its separator
             template = [line.replace(marker, f"{L}{where[marker][0]}*{sep}{R}") for line in template]
+        for marker, value in step.get("exprs", {}).items():   # an expression marker becomes its fact's slot (5.7, Am. 3)
+            template = [line.replace(marker, f"{L}{where[value][0]}{R}") for line in template]
         k = iter(range(len(binding)))
         needs = [[f[0]] + [f"{L}s{next(k)}{R}" for _ in f[1:]] for f in step["needs"]]
         adds = [[f[0]] + [f"{L}{where[a][0]}{R}" if a in where else a for a in f[1:]] for f in step["adds"]]
@@ -157,12 +191,224 @@ def generalize(step):
     return generalizations(step)[0]
 
 
+NORM = 0          # 5.10: the merge key's normal form: 0 as before; 1 lexical; 2 and slots; 3 and the equational theory
+
+
 def key(action):
     """What two actions must share to be one: their kind, needs, adds, and template compared with each line's
     indentation stripped and runs of spaces collapsed, which behaviour does not depend on (5.6, Amendment 2).
-    The action kept is the first step's, with its own spacing."""
+    The action kept is the first step's, with its own spacing. With NORM >= 1, 5.10's normal forms (normal_key)."""
+    if NORM >= 1:
+        return normal_key(action, NORM)
     lines = [re.sub(r"\s+", " ", line).strip() for line in action["template"]]
     return json.dumps([action["kind"], lines, action["needs"], action["adds"]])
+
+
+# ---------------------------------------------------------------------------
+# 5.10: equivalence-aware merging. Normal forms of a template, written once, about Verilog, not about any design.
+
+NTOK = re.compile(r"⟨[^⟩]*⟩|\d+'[sS]?[bBdDhHoO][0-9a-fA-F_xXzZ?]+|'[sS]?[bBdDhHoO]|[A-Za-z_][A-Za-z0-9_$]*|\$[A-Za-z_]\w*"
+                  r"|\d+|<=|>=|==|!=|===|!==|&&|\|\||<<|>>|\S")
+BINARY = {"&&", "||", "==", "!=", "===", "!==", "&", "|", "^", "<", ">", "<=", ">=", "+", "-", "*", "/", "%", "?", ":",
+          "<<", ">>"}
+
+
+def ntokens(lines):
+    """The template's tokens, comments removed (they do not affect behaviour)."""
+    text = re.sub(r"/\*.*?\*/", " ", "\n".join(lines), flags=re.S)
+    text = re.sub(r"//[^\n]*", " ", text)
+    return NTOK.findall(text)
+
+
+def detok(toks):
+    """Tokens back to one line of Verilog: single spaces, none around a sized literal's base ('d)."""
+    out = ""
+    for t in toks:
+        if out and not t.startswith("'") and not out.endswith("'") and not re.search(r"'[sS]?[bBdDhHoO]$", out):
+            out += " "
+        out += t
+    return out
+
+
+def _match(toks, i):
+    """Index of the bracket that closes toks[i]."""
+    pairs = {"(": ")", "[": "]", "{": "}"}
+    o, c, d = toks[i], pairs[toks[i]], 0
+    for j in range(i, len(toks)):
+        d += (toks[j] == o) - (toks[j] == c)
+        if d == 0:
+            return j
+    return None
+
+
+def lexical(toks):
+    """Layer 1: parentheses around a whole right-hand side or a whole condition, and begin/end around one statement,
+    removed."""
+    toks = list(toks)
+    changed = True
+    while changed:
+        changed = False
+        for i, t in enumerate(toks):
+            if t in ("=", "<=") and i + 1 < len(toks) and toks[i + 1] == "(":
+                j = _match(toks, i + 1)
+                if j is not None and j + 1 < len(toks) and toks[j + 1] == ";":
+                    toks = toks[:i + 1] + toks[i + 2:j] + toks[j + 1:]
+                    changed = True
+                    break
+            if t == "(" and i + 1 < len(toks) and toks[i + 1] == "(":
+                j, k = _match(toks, i), _match(toks, i + 1)
+                if j is not None and k is not None and k + 1 == j:
+                    toks = toks[:i + 1] + toks[i + 2:k] + toks[j:]
+                    changed = True
+                    break
+        if "begin" in toks:
+            i = toks.index("begin")
+            if "end" in toks[i:]:
+                j = i + toks[i:].index("end")
+                inner = toks[i + 1:j]
+                if inner.count(";") == 1 and inner and inner[-1] == ";" and "begin" not in inner:
+                    toks = toks[:i] + inner + toks[j + 1:]
+                    changed = True
+    return toks
+
+
+def _lvalue_start(toks, i):
+    """Start of the lvalue that ends just before toks[i]."""
+    j = i - 1
+    while j >= 0 and toks[j] == "]":
+        k = j
+        d = 0
+        while k >= 0:
+            d += (toks[k] == "]") - (toks[k] == "[")
+            if d == 0:
+                break
+            k -= 1
+        j = k - 1
+    return j if j >= 0 and (re.match(r"[A-Za-z_⟨]", toks[j])) else None
+
+
+def theory(toks):
+    """Layer 3: a small equational theory, each rewrite keeping behaviour, applied to one normal form:
+    x = c ? a : b;  ->  if (c) x = a; else x = b;      if (!c) A else B  ->  if (c) B else A
+    the operands of == and != in a fixed order        parameter (in a module body) -> localparam"""
+    toks = list(toks)
+    for _ in range(50):
+        changed = False
+        # ternary assignment
+        for i, t in enumerate(toks):
+            if t not in ("=", "<="):
+                continue
+            st = _lvalue_start(toks, i)
+            if st is None:
+                continue
+            if st > 0 and toks[st - 1] in ("assign", "wire", "logic", "reg", "localparam", "parameter", "integer", "]",
+                                           "genvar", "bit", "int"):
+                continue                                  # a continuous assignment or a declaration: no if there
+            d, q, colon, semi = 0, None, None, None
+            nest = 0
+            for j in range(i + 1, len(toks)):
+                x = toks[j]
+                if x in "([{":
+                    d += 1
+                elif x in ")]}":
+                    d -= 1
+                elif d == 0 and x == "?":
+                    if q is None:
+                        q = j
+                    else:
+                        nest += 1
+                elif d == 0 and x == ":" and q is not None:
+                    if nest:
+                        nest -= 1
+                    elif colon is None:
+                        colon = j
+                elif d == 0 and x == ";":
+                    semi = j
+                    break
+            if q is None or colon is None or semi is None:
+                continue
+            lhs, op = toks[st:i], t
+            cond, a, b = toks[i + 1:q], toks[q + 1:colon], toks[colon + 1:semi]
+            toks = toks[:st] + ["if", "("] + cond + [")"] + lhs + [op] + a + [";", "else"] + lhs + [op] + b + [";"] + toks[semi + 1:]
+            changed = True
+            break
+        if changed:
+            continue
+        # if (!c) A else B  ->  if (c) B else A, for single statements and a negation of one operand
+        for i in range(len(toks) - 3):
+            if toks[i] == "if" and toks[i + 1] == "(" and toks[i + 2] == "!":
+                j = _match(toks, i + 1)
+                if j is None:
+                    continue
+                inner = toks[i + 3:j]
+                if inner and inner[0] == "(" and _match(inner, 0) == len(inner) - 1:
+                    inner = inner[1:-1]
+                elif any(x in BINARY for x in inner):
+                    continue
+                if j + 1 >= len(toks) or toks[j + 1] in ("begin", "if"):
+                    continue
+                s1_end = j + 1 + toks[j + 1:].index(";") if ";" in toks[j + 1:] else None
+                if s1_end is None or s1_end + 1 >= len(toks) or toks[s1_end + 1] != "else":
+                    continue
+                s2 = toks[s1_end + 2:]
+                if not s2 or s2[0] in ("begin", "if") or ";" not in s2:
+                    continue
+                s2_end = s1_end + 2 + s2.index(";")
+                a, b = toks[j + 1:s1_end + 1], toks[s1_end + 2:s2_end + 1]
+                toks = toks[:i] + ["if", "("] + inner + [")"] + b + ["else"] + a + toks[s2_end + 1:]
+                changed = True
+                break
+        if changed:
+            continue
+        break
+    # == and != with single-token operands in a fixed order
+    for i in range(1, len(toks) - 1):
+        if toks[i] in ("==", "!=") and toks[i - 1] not in BINARY and toks[i + 1] not in BINARY:
+            before = toks[i - 2] if i >= 2 else "("
+            after = toks[i + 2] if i + 2 < len(toks) else ")"
+            if before in ("(", "&&", "||", "?", ",", "=", "<=") and after in (")", "&&", "||", "?", ";", ","):
+                a, b = toks[i - 1], toks[i + 1]
+                if b < a:
+                    toks[i - 1], toks[i + 1] = b, a
+    if toks and toks[0] == "parameter" and "#" not in toks:
+        toks[0] = "localparam"
+    return toks
+
+
+def normal_tokens(lines, layer):
+    toks = ntokens(lines)
+    if layer >= 1:
+        toks = lexical(toks)
+    if layer >= 3:
+        toks = theory(toks)
+    return toks
+
+
+def normal_key(action, layer):
+    """5.10's key. Layer 1: tokens. Layer 2: slots renumbered by first appearance in the template, and only the facts
+    that bind a slot of the template, as a multiset of patterns. Layer 3: the equational theory first."""
+    toks = normal_tokens(action["template"], layer)
+    if layer < 2:
+        return json.dumps([action["kind"], toks, action["needs"], action["adds"]])
+    ren = {}
+    out = []
+    for t in toks:
+        m = re.fullmatch(r"⟨s(\d+)(.*)⟩", t)
+        if m:
+            ren.setdefault(m.group(1), str(len(ren)))
+            t = f"⟨s{ren[m.group(1)]}{m.group(2)}⟩"
+        out.append(t)
+
+    def pat(f):
+        args = []
+        for a in f[1:]:
+            m = re.fullmatch(r"⟨s(\d+)⟩", a) if isinstance(a, str) else None
+            args.append(f"⟨s{ren[m.group(1)]}⟩" if m and m.group(1) in ren else ("_" if m else a))
+        return [f[0]] + args
+    binding = lambda fs: sorted((pat(f) for f in fs if any(isinstance(a, str) and re.fullmatch(r"⟨s(\d+)⟩", a)
+                                                          and re.fullmatch(r"⟨s(\d+)⟩", a).group(1) in ren for a in f[1:])),
+                                key=json.dumps)
+    return json.dumps([action["kind"], out, binding(action["needs"]), binding(action["adds"])])
 
 
 def instantiate(action, binding):
@@ -253,12 +499,45 @@ def canonical(steps):
     return out, ren
 
 
-def prepare(steps, names=False, lists=False):
-    """A decomposition made ready for the merge, with 5.7's canonical names and list slots as asked."""
+EXPR = re.compile(r"[^A-Za-z0-9_$]")
+
+
+def exprify(step):
+    """The step with expression slots (5.7, Amendment 3): a fact argument that is an expression (any character
+    other than letters, digits, _ and $) and appears verbatim in the step's lines, not inside a longer name, is
+    replaced there by a marker, which generalization turns into that argument's slot. Longer expressions first."""
+    values = sorted({a for f in step["needs"] for a in f[1:] if isinstance(a, str) and EXPR.search(a) and a.strip()
+                     and L not in a and R not in a},       # a list slot's marker is not an expression
+                    key=len, reverse=True)
+    template, exprs = list(step["template"]), dict(step.get("exprs", {}))
+    for v in values:
+        pat = re.compile(r"(?<![A-Za-z0-9_$])" + re.escape(v) + r"(?![A-Za-z0-9_$])")
+        if any(pat.search(line) for line in template):
+            marker = f"{L}EXPR{len(exprs)}{R}"
+            template = [pat.sub(lambda m: marker, line) for line in template]
+            exprs[marker] = v
+    return dict(step, template=template, exprs=exprs) if exprs else step
+
+
+def expressed_lines(step):
+    """A prepared step's lines with its list and expression markers filled back: the text it stands for."""
+    lines = list(step["template"])
+    for marker, (values, sep) in step.get("lists", {}).items():
+        lines = [x.replace(marker, sep.join(values)) for x in lines]
+    for marker, value in step.get("exprs", {}).items():
+        lines = [x.replace(marker, value) for x in lines]
+    return lines
+
+
+def prepare(steps, names=False, lists=False, exprs=False):
+    """A decomposition made ready for the merge, with 5.7's canonical names, list slots and expression slots
+    (Amendment 3) as asked."""
     if names:
         steps, _ = canonical(steps)
     if lists:
         steps = [listify(s) for s in steps]
+    if exprs:
+        steps = [exprify(s) for s in steps]
     return steps
 
 
@@ -514,6 +793,25 @@ def problem_facts(steps):
     return out
 
 
+def complete(steps):
+    """The steps with their facts completed by machinery (5.7, Amendment 1): for each identifier in a step's
+    lines that is an argument of a design fact (problem_facts) and missing from the step's own facts, every
+    design fact that names it is added to the step's needs, in the design facts' order."""
+    design = problem_facts(steps)
+    values = {a for f in design for a in f[1:]}
+    out = []
+    for s in steps:
+        own = {a for f in s["needs"] for a in f[1:]}
+        used = {t for line in s["template"] for t in re.findall(r"[A-Za-z_][A-Za-z0-9_$]*", line)}
+        missing = (used & values) - own - KEYWORDS
+        extra = [f for f in design if set(f[1:]) & missing and f not in s["needs"]]
+        out.append(dict(s, needs=s["needs"] + extra) if extra else s)
+    return out
+
+
+COMPLETE = False                               # 5.7, Amendment 1: set by `stage1 check --complete`
+
+
 def check_sample(reply, problem, ad, tools, cfg):
     """(stage reached, detail, steps): the stage is "pass" when every check holds."""
     import tempfile
@@ -522,6 +820,8 @@ def check_sample(reply, problem, ad, tools, cfg):
         steps = parse_steps(reply)
     except ValueError as e:
         return "parse", str(e), None
+    if COMPLETE:
+        steps = complete(steps)
     bad = unlisted(steps)
     if bad:
         return "unlisted", f"{len(bad)} uses of a design value not among the step's needs, first {bad[0]}", steps
@@ -554,6 +854,8 @@ def cmd_stage1(args):
     import rtl_eval
     import subprocess
     use_version(args.version)
+    global COMPLETE
+    COMPLETE = bool(getattr(args, "complete", False))
     probs, cfg, tools = training_problems()
     if args.only:
         probs = [p for p in probs if p[1] in args.only.split(",")]
@@ -605,7 +907,7 @@ def cmd_stage1(args):
         rows[pid] = {"bench": bench, "family": fam, "tried": tried, "kept": kept}
         print(f"  {bench:16s} {pid:36s} {'kept sample ' + str(kept['sample']) if kept else 'none passed':16s}"
               f" {[t['stage'] for t in tried]}", flush=True)
-    out = os.path.join(STAGE1, "stage1.json")
+    out = os.path.join(STAGE1, "stage1_completed.json" if COMPLETE else "stage1.json")
     json.dump(rows, open(out, "w"), indent=1, ensure_ascii=False)
     n = sum(1 for r in rows.values() if r["kept"])
     print(f"{n} of {len(rows)} training problems decomposed -> {out}")
@@ -800,11 +1102,11 @@ def expressed(steps):
     return render([dict(s, template=instantiate(*generalizations(s)[0])["template"]) for s in steps])
 
 
-def membership(s1, fold_of, names, lists):
+def membership(s1, fold_of, names, lists, exprs=False):
     """{pid: covered} for 5.7's stage 3 v2: a held-out problem is covered when every step of its own stage-1
     decomposition (prepared alike) is an instance of an action in the vocabulary built from the other folds.
     A problem with no decomposition is not covered."""
-    prepared = {p: prepare(r["kept"]["steps"], names, lists) for p, r in s1.items() if r["kept"]}
+    prepared = {p: prepare(r["kept"]["steps"], names, lists, exprs) for p, r in s1.items() if r["kept"]}
     out = {}
     for f in range(FOLDS):
         _, keep = vocabulary([steps for p, steps in prepared.items() if fold_of[p] != f])
@@ -876,6 +1178,764 @@ def cmd_stage0v2(args):
     print(f"-> {out}")
 
 
+def predicate_list(entries):
+    """The prompt's list of predicates in use: one line each, name/arity and one fact as it was used."""
+    if not entries:
+        return "(none yet)"
+    return "\n".join(f"- {e['name']}/{e['arity']}: {json.dumps(e['example'])}" for e in entries)
+
+
+def grow(entries, steps):
+    """The predicate list with the predicates of a kept decomposition added, in order of first use."""
+    known = {(e["name"], e["arity"]) for e in entries}
+    for s in steps:
+        for f in s["needs"] + s["adds"]:
+            k = (f[0], len(f) - 1)
+            if k not in known:
+                known.add(k)
+                entries.append({"name": f[0], "arity": len(f) - 1, "example": f})
+    return entries
+
+
+def cmd_stage1seq(args):
+    """5.7, Amendment 2: stage 1 v3, one problem at a time in a fixed order (family, benchmark, id), each prompt
+    listing the predicates the earlier problems' kept decompositions used. Checked with facts completed
+    (Amendment 1). Resumable: a problem already generated and checked is not done again."""
+    import rtl_eval
+    import subprocess
+    global COMPLETE
+    use_version(args.version)
+    COMPLETE = True
+    canonical = {}
+    if args.version == "v4":                             # 5.9: the canonical modules of stage 1a, and their machines' facts
+        canonical = json.load(open(os.path.join(HERE, "runs", "vocab_stage1a", "canonical.json")))
+    probs, cfg, tools = training_problems()
+    order = sorted(probs, key=lambda p: (p[2], p[0], p[1]))
+    os.makedirs(STAGE1, exist_ok=True)
+    out = os.path.join(STAGE1, "stage1_completed.json")
+    rows = json.load(open(out)) if os.path.exists(out) else {}
+    entries = []
+    for bench, pid, fam, problem, ad in order:
+        if pid in rows:                                   # done: rebuild the list as it stood after this problem
+            if rows[pid]["kept"]:
+                grow(entries, rows[pid]["kept"]["steps"])
+            continue
+        d = os.path.join(STAGE1, bench, pid)
+        os.makedirs(d, exist_ok=True)
+        if args.version == "v4":
+            c = canonical.get(pid, {})
+            if not c.get("module"):                       # no canonical module: not decomposed (5.9)
+                rows[pid] = {"bench": bench, "family": fam, "tried": [], "kept": None, "predicates_listed": len(entries),
+                             "skipped": "no canonical module"}
+                json.dump(rows, open(out, "w"), indent=1, ensure_ascii=False)
+                print(f"  {bench:16s} {pid:36s} skipped: no canonical module", flush=True)
+                continue
+            fsm = "\n".join(json.dumps(f) for f in c.get("facts", [])) or "(none: no state machine was read off this module)"
+            body = json.dumps({"system": SYSTEM, "user": fill(open(STAGE1_PROMPT).read(),
+                               description=problem.extra["spec"].strip(), reference=c["module"].strip(),
+                               predicates=predicate_list(entries), fsm_facts=fsm)}, indent=1)
+            problem = dict_problem(problem, c["module"])
+        else:
+            body = request_body(problem, STAGE1_PROMPT, predicates=predicate_list(entries))
+        req, gen = os.path.join(d, "request.json"), os.path.join(d, "gen.json")
+        if not os.path.exists(req) or open(req).read() != body:
+            if os.path.exists(gen):
+                sys.exit(f"error: {req} would change, and samples exist; move the run aside first")
+            with open(req, "w") as fh:
+                fh.write(body)
+        if not (os.path.exists(gen) and json.load(open(gen)).get("request_sha256") == rtl_eval.sha256_file(req)):
+            if args.dry_run:
+                print(f"would generate {pid} with {len(entries)} predicates in the list")
+                return
+            batch = os.path.join(STAGE1, "batch.json")
+            json.dump([{"request": req, "out_dir": d}], open(batch, "w"))
+            cmd = [os.path.join(ROOT, cfg["executor"]["binary"]), "--batch", batch, "--config",
+                   os.path.join(ROOT, PROPOSER), "--n", str(SAMPLES)]
+            if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode != 0:
+                sys.exit("error: the executor failed; rerun to resume")
+        tried, kept = [], None
+        for i in range(SAMPLES):
+            stage, detail, steps = check_sample(open(os.path.join(d, f"sample_{i:02d}.response.txt"), errors="replace").read(),
+                                                problem, ad, tools, cfg)
+            tried.append({"sample": i, "stage": stage, "detail": detail})
+            if stage == "pass":
+                kept = {"sample": i, "steps": steps, "facts": problem_facts(steps)}
+                break
+        rows[pid] = {"bench": bench, "family": fam, "tried": tried, "kept": kept, "predicates_listed": len(entries)}
+        if kept:
+            grow(entries, kept["steps"])
+        json.dump(rows, open(out, "w"), indent=1, ensure_ascii=False)
+        json.dump(entries, open(os.path.join(STAGE1, "predicates.json"), "w"), indent=1)
+        print(f"  {bench:16s} {pid:36s} {'kept sample ' + str(kept['sample']) if kept else 'none passed':16s} "
+              f"{[t['stage'] for t in tried]}  predicates now {len(entries)}", flush=True)
+    print(f"{sum(1 for r in rows.values() if r['kept'])} of {len(rows)} decomposed; {len(entries)} predicates -> {out}")
+
+
+STAGE1A = os.path.join(HERE, "runs", "vocab_stage1a")
+CANONICAL_PROMPT = os.path.join(PROMPTS, "canonical_v2.txt")   # 5.9, Amendment 1 (v1 kept)
+REPAIR_OUTPUTS = True                                            # 5.9, Amendment 2
+
+
+def dict_problem(problem, module):
+    """The problem with another module as its golden: what stage 1b checks a decomposition's module against is still
+    the problem's own check; the golden is only what the model is shown."""
+    import copy
+    q = copy.copy(problem)
+    q.golden = module
+    return q
+
+
+def repair_outputs(module):
+    """5.9, Amendment 2: an output port the module assigns inside an always block, declared without reg or logic,
+    is declared output logic. Changes no behaviour; it is the declaration the language needs. Handles ANSI ports
+    (in the header) and port declarations in the body, one name or a list."""
+    body_always = re.findall(r"\balways(?:_comb|_ff|_latch)?\b.*?(?=\balways(?:_comb|_ff|_latch)?\b|\bassign\b|\bendmodule\b)",
+                             module, re.S)
+    assigned = set()
+    for blk in body_always:
+        assigned |= set(re.findall(r"(?:^|[;\s(])([A-Za-z_][A-Za-z0-9_$]*)\s*(?:\[[^\]]*\]\s*)?(?:<=|=)(?!=)", blk))
+
+    def fix(m):
+        kind, rng, names = m.group(1), m.group(2) or "", m.group(3)
+        if kind and kind.strip() in ("reg", "logic"):
+            return m.group(0)
+        listed = [n.strip() for n in names.split(",")]
+        if not any(n in assigned for n in listed):
+            return m.group(0)
+        return f"output logic {rng}{names}"
+    return re.sub(r"\boutput\s+(wire\s+|reg\s+|logic\s+)?(\[[^\]]*\]\s*)?([A-Za-z_][A-Za-z0-9_$]*(?:\s*,\s*(?!input\b|output\b|inout\b)[A-Za-z_][A-Za-z0-9_$]*)*)",
+                  fix, module)
+
+
+def check_rewrite(reply, problem, ad, tools, cfg, ref_machine):
+    """(stage, detail, module, machine): a rewrite passes when it compiles, passes the problem's own check, and,
+    where Yosys reads a state machine off the reference, Yosys reads the same machine off the rewrite (5.9)."""
+    import benchmarks
+    import checks
+    import fsmfacts
+    import tempfile
+    module = benchmarks.RTLLM2.extract(reply, problem.top)
+    if not module.strip():
+        return "parse", "no module in the reply", None, None
+    if REPAIR_OUTPUTS:
+        module = repair_outputs(module)
+    with tempfile.TemporaryDirectory() as w:
+        v = os.path.join(w, "rewrite.v")
+        open(v, "w").write(module)
+        ok, log = checks.syntax(v, w, tools, cfg["timeouts_s"])
+        if not ok:
+            return "syntax", " ".join(log.strip().splitlines()[-2:])[:200], module, None
+        with tempfile.TemporaryDirectory() as w2:
+            passed, code, _ = ad.functional(problem, v, w2, tools, cfg["timeouts_s"])
+    if not passed:
+        return "functional", f"code {code}", module, None
+    m = fsmfacts.machine(module, problem.top)
+    if ref_machine is not None and not fsmfacts.same(ref_machine, m):
+        return "machine", "Yosys does not read the same state machine off the rewrite", module, m
+    return "pass", "", module, m
+
+
+def cmd_stage1a(args):
+    """5.9's stage 1a: each training reference rewritten in the style of canonical_v1.txt, 5 samples, the first
+    that passes check_rewrite kept, with its machine's facts for stage 1b."""
+    import rtl_eval
+    import subprocess
+    import fsmfacts
+    probs, cfg, tools = training_problems()
+    os.makedirs(STAGE1A, exist_ok=True)
+    if args.action in ("build", "generate"):
+        jobs = []
+        for bench, pid, fam, problem, ad in probs:
+            d = os.path.join(STAGE1A, bench, pid)
+            os.makedirs(d, exist_ok=True)
+            body = request_body(problem, CANONICAL_PROMPT)
+            req, gen = os.path.join(d, "request.json"), os.path.join(d, "gen.json")
+            if not os.path.exists(req) or open(req).read() != body:
+                if os.path.exists(gen):
+                    sys.exit(f"error: {req} would change, and samples exist; move the run aside first")
+                open(req, "w").write(body)
+            if os.path.exists(gen) and json.load(open(gen)).get("request_sha256") == rtl_eval.sha256_file(req):
+                continue
+            jobs.append({"request": req, "out_dir": d})
+        json.dump({"protocol": "HRL_notes.md 5.9, stage 1a", "prompt": os.path.relpath(CANONICAL_PROMPT, ROOT),
+                   "prompt_sha256": rtl_eval.sha256_file(CANONICAL_PROMPT), "config": PROPOSER, "samples": SAMPLES},
+                  open(os.path.join(STAGE1A, "run.json"), "w"), indent=1)
+        print(f"{len(jobs)} requests to generate, {SAMPLES} samples each", flush=True)
+        if args.action == "generate" and jobs:
+            batch = os.path.join(STAGE1A, "batch.json")
+            json.dump(jobs, open(batch, "w"), indent=1)
+            cmd = [os.path.join(ROOT, cfg["executor"]["binary"]), "--batch", batch, "--config",
+                   os.path.join(ROOT, PROPOSER), "--n", str(SAMPLES)]
+            if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode != 0:
+                sys.exit("error: the executor failed; rerun to resume")
+        return
+    rows = {}
+    for bench, pid, fam, problem, ad in probs:
+        ref_m = fsmfacts.machine(problem.golden, problem.top)
+        ref_m = ref_m if ref_m and ref_m["clean"] else None
+        tried, kept = [], None
+        for i in range(SAMPLES):
+            path = os.path.join(STAGE1A, bench, pid, f"sample_{i:02d}.response.txt")
+            if not os.path.exists(path):
+                break
+            stage, detail, module, m = check_rewrite(open(path, errors="replace").read(), problem, ad, tools, cfg, ref_m)
+            tried.append({"sample": i, "stage": stage, "detail": detail})
+            if stage == "pass":
+                kept = {"sample": i, "module": module, "facts": fsmfacts.facts(m), "machine": bool(m and m["clean"])}
+                break
+        rows[pid] = {"bench": bench, "family": fam, "tried": tried, "reference_machine": ref_m is not None,
+                     "module": kept and kept["module"], "facts": kept["facts"] if kept else [],
+                     "machine": bool(kept and kept["machine"]), "sample": kept and kept["sample"]}
+        print(f"  {bench:16s} {pid:36s} {'kept sample ' + str(kept['sample']) if kept else 'none passed':16s} "
+              f"{[t['stage'] for t in tried]}  ref machine {ref_m is not None}  rewrite machine {rows[pid]['machine']}",
+              flush=True)
+    json.dump(rows, open(os.path.join(STAGE1A, "canonical.json"), "w"), indent=1, ensure_ascii=False)
+    n = sum(1 for r in rows.values() if r["module"])
+    print(f"{n} of {len(rows)} rewritten; machines read off: reference {sum(r['reference_machine'] for r in rows.values())}, "
+          f"rewrite {sum(r['machine'] for r in rows.values())}")
+
+
+def cmd_eqmerge(args):
+    """5.10: equivalence-aware merging, no model. For each set of completed decompositions and each layer of the
+    merge key's normal form (0 as before; 1 lexical; 2 and slots; 3 and the theory), the vocabulary, held-out
+    coverage by membership, the gate v2, and for each covered problem the written-out check: its module, written
+    in the normal forms and filled with its own values, must pass the problem's own check."""
+    global NORM
+    import tempfile
+    probs, cfg, tools = training_problems()
+    by = {p[1]: p for p in probs}
+    fold_of = folds(probs)
+    split = json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))
+    new = {p["pid"] for p in split["train"] if not p["used"]}
+    third = -(-len(fold_of) // 3)
+    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4"}
+    report = {}
+    for name, d in sets.items():
+        s1 = json.load(open(os.path.join(HERE, "runs", d, "stage1_completed.json")))
+        for layer in (0, 1, 2, 3):
+            NORM = layer
+            prepared = {p: prepare(r["kept"]["steps"], True, True, True) for p, r in s1.items() if r["kept"]}
+            merged, keep = vocabulary(list(prepared.values()))
+            covered = membership(s1, fold_of, True, True, True)
+            cov = sorted(p for p, v in covered.items() if v)
+            written = {}
+            for p in cov:
+                bench, _, fam, problem, ad = by[p]
+                lines = []
+                for st in prepared[p]:
+                    a, b = generalizations(st)[0]
+                    text = detok(normal_tokens(a["template"], layer)) if layer >= 1 else None
+                    lines += instantiate(dict(a, template=[text]), b)["template"] if text is not None else instantiate(a, b)["template"]
+                with tempfile.TemporaryDirectory() as w:
+                    v = os.path.join(w, "m.v")
+                    open(v, "w").write("\n".join(lines) + "\n")
+                    with tempfile.TemporaryDirectory() as w2:
+                        written[p] = ad.functional(problem, v, w2, tools, cfg["timeouts_s"])[0]
+            passed = [p for p in cov if written[p]]
+            row = {"decomposed": len(prepared), "merged_actions": len(merged), "vocabulary": len(keep),
+                   "steps_in_vocabulary": f"{sum(1 for x in prepared.values() for st in x if not fits([st], keep))} of "
+                                          f"{sum(len(x) for x in prepared.values())}",
+                   "covered": cov, "covered_and_written_out_passes": passed,
+                   "covered_new": sum(p in new for p in passed),
+                   "gate_passed": sum(p in new for p in passed) >= 1 and len(passed) >= third}
+            report[f"{name}, layer {layer}"] = row
+            print(f"{name:9s} layer {layer}: vocabulary {row['vocabulary']:3d}, steps in it {row['steps_in_vocabulary']:>12s}, "
+                  f"covered {len(cov)} (written out passes {len(passed)}, new {row['covered_new']}): {cov}  gate {row['gate_passed']}",
+                  flush=True)
+    NORM = 0
+    out = os.path.join(HERE, "runs", "vocab_eqmerge.json")
+    json.dump(report, open(out, "w"), indent=1, ensure_ascii=False)
+    print(f"-> {out}")
+
+
+# ---------------------------------------------------------------------------
+# 5.11: statement units, a whole-module normal form. The module a decomposition writes is split into statements by
+# fixed rules; the units, not the model's steps, are merged.
+
+UNIT_OPEN, UNIT_CLOSE = {"begin", "case", "casez", "casex", "fork"}, {"end", "endcase", "join"}
+UNIT_ENDS = {";", "begin", "end", "endcase", "endmodule", "else", "join", "endgenerate", "endfunction", "endtask"}
+UNIT_HEADS = {"always", "always_ff", "always_latch", "if", "case", "casez", "casex", "for", "while"}
+GROUPS = False     # 5.11, addition (a): repeated-group list slots
+
+
+def statement_units(toks):
+    """[[token]]: a unit ends after ; begin end endcase endmodule else; after the closing parenthesis of an
+    always @(...), if (...), case (...) header; and after a case label (A :)."""
+    out, cur, depth, paren = [], [], 0, 0
+    for i, t in enumerate(toks):
+        cur.append(t)
+        if t in ("(", "[", "{"):
+            paren += 1
+        elif t in (")", "]", "}"):
+            paren -= 1
+        depth += (t in UNIT_OPEN) - (t in UNIT_CLOSE)
+        nxt = toks[i + 1] if i + 1 < len(toks) else None
+        cut = paren == 0 and t in UNIT_ENDS
+        if paren == 0 and t == ")" and cur[0] in UNIT_HEADS and cur.count("(") == cur.count(")") and nxt != ";":
+            cut = True
+        if paren == 0 and t == ":" and depth > 0 and "?" not in cur and len(cur) <= 4:
+            cut = True
+        if cut:
+            out.append(cur)
+            cur = []
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _item_pattern(item, names):
+    """An item's shape: names that are fact arguments as N, numbers as #, the rest as written."""
+    out = []
+    for t in item:
+        if t in names:
+            out.append("N")
+        elif re.fullmatch(r"\d+", t):
+            out.append("#")
+        elif re.fullmatch(r"\d+'[sS]?[bBdDhHoO][0-9a-fA-F_xXzZ?]+", t):
+            out.append(re.sub(r"\d", "#", t))
+        else:
+            out.append(t)
+    return out
+
+
+DECL_WORDS = {"parameter", "localparam", "input", "output", "inout", "reg", "wire", "logic", "integer", "genvar",
+              "signed", "unsigned"}
+
+
+def group_lists(toks, names):
+    """(tokens, {marker: (item texts, separator)}, {marker: pattern}): each comma-separated run of two or more items
+    of one shape, at one bracket level, is replaced by a list marker (5.11, addition (a)). A first item's leading
+    declaration words stay outside the run. An item must hold a name or a number."""
+    toks, lists, pats = list(toks), {}, {}
+    while True:
+        found = None
+        # regions: (start, end) token spans at one level: the whole unit, and the inside of each bracket pair
+        regions = [(0, len(toks))]
+        for i, t in enumerate(toks):
+            if t in ("(", "{"):
+                j = _match(toks, i)
+                if j is not None:
+                    regions.append((i + 1, j))
+        for a, b in regions:
+            items, start, d = [], a, 0
+            for i in range(a, b):
+                t = toks[i]
+                d += (t in ("(", "[", "{")) - (t in (")", "]", "}"))
+                if d == 0 and t == ",":
+                    items.append((start, i))
+                    start = i + 1
+                elif d < 0:
+                    break
+            items.append((start, b))
+            if len(items) < 2:
+                continue
+            # trim the first item's leading declaration words and the last item's trailing ; or )
+            spans = []
+            for k, (x, y) in enumerate(items):
+                if k == 0:
+                    while x < y and toks[x] in DECL_WORDS | {"module"} and y - x > 1:
+                        if toks[x] == "module":
+                            break
+                        x += 1
+                if k == len(items) - 1:
+                    while y > x and toks[y - 1] in (";",):
+                        y -= 1
+                spans.append((x, y))
+            shapes = [_item_pattern(toks[x:y], names) for x, y in spans]
+            k = 0
+            while k < len(spans):
+                m = k
+                while m + 1 < len(spans) and shapes[m + 1] == shapes[k]:
+                    m += 1
+                if m > k and ("N" in shapes[k] or any("#" in x for x in shapes[k])) \
+                        and not any(L in t for x, y in spans[k:m + 1] for t in toks[x:y]):
+                    found = (spans[k][0], spans[m][1], [detok(toks[x:y]) for x, y in spans[k:m + 1]], shapes[k])
+                    break
+                k = m + 1
+            if found:
+                break
+        if not found:
+            return toks, lists, pats
+        x, y, values, shape = found
+        marker = f"{L}GROUP{len(lists)}{R}"
+        lists[marker] = (values, " , ")
+        pats[marker] = " ".join(shape)
+        toks = toks[:x] + [marker] + toks[y:]
+
+
+def _norm_arg(a):
+    """A fact argument as the unit text writes it: an expression re-spaced as tokens."""
+    return detok(ntokens([a])) if isinstance(a, str) and EXPR.search(a) and L not in a else a
+
+
+def units_of(steps):
+    """5.11: a decomposition as statement units. Its write steps (internal names canonical) are rendered and split
+    into statements; decide steps are kept. Each unit needs the decomposition's facts all of whose arguments
+    appear in it (numbers matched as before), at least one of them a name; with GROUPS, a repeated group is a list
+    slot, needed as one fact items:<shape>. Each unit then gets expression slots (5.7, Amendment 3)."""
+    steps, _ = canonical(steps)
+    facts = []
+    for st in steps:
+        for f in st["needs"] + st["adds"]:
+            g = [f[0]] + [_norm_arg(a) for a in f[1:]]
+            if g not in facts:
+                facts.append(g)
+    names = {a for f in facts for a in f[1:] if isinstance(a, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_$]*", a)}
+    toks = ntokens([line for st in steps if st["kind"] == "write" for line in st["template"]])
+    origin = [j for j, st in enumerate(steps) if st["kind"] == "write" for _ in ntokens(st["template"])]
+    if len(origin) != len(toks):
+        origin = [None] * len(toks)                     # a comment across steps: no origins (5.12's names)
+    out = [st for st in steps if st["kind"] != "write"]
+    at = 0
+    for u in statement_units(toks):
+        wrote = collections.Counter(origin[at:at + len(u)])
+        at += len(u)
+        by = [(steps[j]["name"], steps[j].get("says", ""), n) for j, n in wrote.items() if j is not None]
+        lists, pats = {}, {}
+        if GROUPS:
+            u, lists, pats = group_lists(u, names)
+        text = " " + detok(u) + " "
+        here = set(u)
+
+        def appears(a):
+            if not isinstance(a, str):
+                return False
+            return a in here or (EXPR.search(a) is not None and f" {a} " in text)
+        need = [f for f in facts if any(appears(a) for a in f[1:] if numeric(a) is None)
+                and all(appears(a) or numeric(a) is not None for a in f[1:])]
+        need += [["items:" + pats[m], m] for m in lists]
+        st = {"kind": "write", "name": "unit", "template": [detok(u)], "needs": need, "adds": [], "says": ""}
+        if lists:
+            st["lists"] = lists
+        st = exprify(st)
+        st["by"] = by
+        out.append(st)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# 5.12: methods over statement units. Units are parsed into blocks by Verilog's structure; each block's shape is a
+# method; the module's top level is left free; repeats collapse into recursive methods; names from the model.
+
+def block_tree(texts):
+    """[unit text] -> [node]; a node is a unit index (a leaf) or (header index, [child nodes], closer index or None).
+    A block is begin...end, case...endcase, module...endmodule, or a header (always @(...), if (...), else, for (...),
+    a case label) with the one statement or block after it."""
+    pos = 0
+
+    def stmt():
+        nonlocal pos
+        i = pos
+        t = texts[i]
+        pos += 1
+        w = t.split()
+        closer = "end" if t.endswith("begin") else "endcase" if w and w[0] in ("case", "casez", "casex") \
+            else "endmodule" if w and w[0] == "module" else None
+        if closer:
+            kids = []
+            while pos < len(texts) and texts[pos] != closer:
+                kids.append(stmt())
+            c = pos if pos < len(texts) else None
+            pos += 1
+            return (i, kids, c)
+        if w and (w[0] in ("always", "always_ff", "always_latch", "if", "for", "while", "else") or t.endswith(":")) \
+                and not t.endswith(";") and pos < len(texts):
+            return (i, [stmt()], None)
+        return i
+    out = []
+    while pos < len(texts):
+        out.append(stmt())
+    return out
+
+
+def expand(nodes):
+    """The unit indices a tree comes to, in order: each block's header, its children, its closer."""
+    out = []
+    for n in nodes:
+        if isinstance(n, int):
+            out.append(n)
+        else:
+            out.append(n[0])
+            out += expand(n[1])
+            if n[2] is not None:
+                out.append(n[2])
+    return out
+
+
+def block_shapes(nodes, keys, texts):
+    """[(shape key, block's unit indices)] for each block below the module's top level: the header's action and its
+    children's (a primitive's action, or a sub-block's task, its header's action), consecutive repeats as one
+    repeated subtask (+)."""
+    out = []
+
+    def walk(n):
+        if isinstance(n, int):
+            return
+        i, kids, _ = n
+        syms = []
+        for k in kids:
+            sym = keys[k] if isinstance(k, int) else "task:" + keys[k[0]]
+            if syms and syms[-1] in (sym, sym + "+"):
+                syms[-1] = sym + "+"
+            else:
+                syms.append(sym)
+        if not texts[i].startswith("module"):
+            out.append((json.dumps([keys[i], syms], ensure_ascii=False), expand([n])))
+        for k in kids:
+            walk(k)
+    for n in nodes:
+        walk(n)
+    return out
+
+
+def unit_keys(units, keep):
+    """Each unit's action key: a generalization in the vocabulary if any, else the merge's first."""
+    out = []
+    for u in units:
+        ks = [key(a) for a, _ in generalizations(u)]
+        out.append(next((k for k in ks if k in keep), ks[0]))
+    return out
+
+
+WORDS = "/usr/share/dict/words"     # 5.12, Amendment 1: macOS web2 (SHA-256 be41ad97963b...), English words left alone
+
+
+def value_kinds(steps):
+    """{design value: kind} (5.12, Amendment 1): the predicate of the first one-argument fact about it among the
+    design's facts; else of the first fact with it as the first argument; else "value". A lowercase value that is an
+    English word of two or more letters (in, out, state, reset) is not a value here, so that the sentence's own
+    English is kept; a single letter (w, q) is."""
+    global _ENGLISH
+    if "_ENGLISH" not in globals():
+        _ENGLISH = {w.strip() for w in open(WORDS) if w.strip().islower()}
+    facts = problem_facts(canonical(steps)[0])
+    out = {}
+    for f in facts:
+        if len(f) == 2 and isinstance(f[1], str):
+            out.setdefault(f[1], f[0])
+    for f in facts:
+        if len(f) > 2 and isinstance(f[1], str):
+            out.setdefault(f[1], f[0])
+    for f in facts:
+        for a in f[1:]:
+            if isinstance(a, str) and a.strip() and numeric(a) is None:
+                out.setdefault(a, "value")
+    return {v: k for v, k in out.items() if not (v.islower() and len(v) > 1 and v in _ENGLISH) and numeric(v) is None}
+
+
+def general_sentence(says, kinds):
+    """A step's sentence with each design value replaced by ⟨its kind⟩, longer values first, whole words only."""
+    for v in sorted(kinds, key=len, reverse=True):
+        says = re.sub(r"(?<![A-Za-z0-9_$])" + re.escape(v) + r"(?![A-Za-z0-9_$])", f"{L}{kinds[v]}{R}", says)
+    return says
+
+
+def cmd_methods(args):
+    """5.12: methods over statement units (stage 2b), no model. For each set (with 5.11's addition (a)), by the
+    same 5 folds: the primitive vocabulary and the method vocabulary (block shapes used by two or more training
+    problems) from four folds; for the held-out fold, the share of blocks whose shape is a method, the problems
+    covered by primitives and methods, the gate v2, the written-out check (the module expanded from its block
+    tree must pass the problem's own check), and the share of methods named from a model step. Reported too, not
+    a gate: problems covered by primitives with up to k units outside the vocabulary."""
+    global NORM, GROUPS, LITERALS
+    import tempfile
+    probs, cfg, tools = training_problems()
+    by = {p[1]: p for p in probs}
+    fold_of = folds(probs)
+    split = json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))
+    new = {p["pid"] for p in split["train"] if not p["used"]}
+    third = -(-len(fold_of) // 3)
+    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4"}
+    NORM, GROUPS, LITERALS = 2, True, False
+    _GEN_CACHE.clear()
+    report = {}
+    for name, d in sets.items():
+        s1 = json.load(open(os.path.join(HERE, "runs", d, "stage1_completed.json")))
+        writes = {p: [u for u in units_of(r["kept"]["steps"]) if u["kind"] == "write"] for p, r in s1.items() if r["kept"]}
+        decides = {p: [u for u in units_of(r["kept"]["steps"]) if u["kind"] != "write"] for p, r in s1.items() if r["kept"]}
+        rows, blocks_in, blocks_all, n_methods, n_named, examples = {}, 0, 0, [], [], []
+        kinds = {p: value_kinds(r["kept"]["steps"]) for p, r in s1.items() if r["kept"]}
+        name_spread, clean, leftover = [], [], {}
+        for f in range(FOLDS):
+            train = [p for p in writes if fold_of[p] != f]
+            _, keep = vocabulary([writes[p] + decides[p] for p in train])
+            used, names = collections.defaultdict(set), collections.defaultdict(collections.Counter)
+            says = {}
+            for p in train:
+                texts = [u["template"][0] for u in writes[p]]
+                ks = unit_keys(writes[p], keep)
+                for sh, idx in block_shapes(block_tree(texts), ks, texts):
+                    used[sh].add(p)
+                    head = writes[p][idx[0]]["by"]          # 5.12, Amendment 1: the step that wrote the header
+                    if head:
+                        nm, sy, _ = max(head, key=lambda x: (x[2], x[0]))
+                        names[sh][nm] += 1
+                        says.setdefault((sh, nm), collections.Counter())[general_sentence(sy, kinds[p])] += 1
+                        leftover[(sh, nm, general_sentence(sy, kinds[p]))] = any(
+                            re.search(r"(?<![A-Za-z0-9_$])" + re.escape(v) + r"(?![A-Za-z0-9_$])",
+                                      general_sentence(sy, kinds[p])) for v in kinds[p])
+            methods = {sh for sh, ps in used.items() if len(ps) >= 2}
+            n_methods.append(len(methods))
+            n_named.append(sum(1 for sh in methods if names[sh]))
+            for sh in methods:
+                if names[sh]:
+                    nm = names[sh].most_common(1)[0][0]
+                    sent = says[(sh, nm)].most_common(1)[0][0]
+                    name_spread.append(len(names[sh]))
+                    clean.append(not leftover[(sh, nm, sent)])
+                    if f == 0:
+                        examples.append({"method": json.loads(sh), "problems": len(used[sh]), "name": nm,
+                                         "names_seen": dict(names[sh]), "says": sent})
+            for p in writes:
+                if fold_of[p] != f:
+                    continue
+                texts = [u["template"][0] for u in writes[p]]
+                ks = unit_keys(writes[p], keep)
+                tree = block_tree(texts)
+                assert expand(tree) == list(range(len(texts))), p
+                shapes = block_shapes(tree, ks, texts)
+                prim_off = len(fits(writes[p] + decides[p], keep))
+                meth_off = sum(sh not in methods for sh, _ in shapes)
+                blocks_in += len(shapes) - meth_off
+                blocks_all += len(shapes)
+                rows[p] = {"units_outside": prim_off, "blocks_outside": meth_off, "blocks": len(shapes)}
+        prim = sorted(p for p, r in rows.items() if r["units_outside"] == 0)
+        both = sorted(p for p, r in rows.items() if r["units_outside"] == 0 and r["blocks_outside"] == 0)
+        written = {}
+        for p in both:
+            bench, _, fam, problem, ad = by[p]
+            texts = [u["template"][0] for u in writes[p]]
+            order = expand(block_tree(texts))
+            lines = [instantiate(*generalizations(writes[p][j])[0])["template"][0] for j in order]
+            with tempfile.TemporaryDirectory() as w:
+                v = os.path.join(w, "m.v")
+                open(v, "w").write("\n".join(lines) + "\n")
+                with tempfile.TemporaryDirectory() as w2:
+                    written[p] = ad.functional(problem, v, w2, tools, cfg["timeouts_s"])[0]
+        passed = [p for p in both if written[p]]
+        within = {k: sorted(p for p, r in rows.items() if r["units_outside"] <= k) for k in (1, 2, 3, 5)}
+        row = {"decomposed": len(writes), "methods_per_fold": n_methods, "named_per_fold": n_named,
+               "held_out_blocks_that_are_methods": f"{blocks_in} of {blocks_all}",
+               "covered_by_primitives": prim, "covered_by_primitives_and_methods": both,
+               "written_out_passes": passed, "covered_new": sorted(p for p in passed if p in new),
+               "gate_passed": any(p in new for p in passed) and len(passed) >= third,
+               "report_only_units_outside_at_most_k": {k: {"covered": len(v), "new": sum(p in new for p in v)}
+                                                       for k, v in within.items()},
+               "names": {"methods_named": len(name_spread),
+                         "with_one_name_across_instances": sum(n == 1 for n in name_spread),
+                         "mean_names_per_method": round(sum(name_spread) / max(1, len(name_spread)), 2),
+                         "sentences_with_no_design_value_left": f"{sum(clean)} of {len(clean)}"},
+               "methods_fold0": sorted(examples, key=lambda e: -e["problems"]), "per_problem": rows}
+        report[name] = row
+        print(f"{name:9s}: methods/fold {n_methods} (named {n_named}); held-out blocks that are methods {blocks_in} of "
+              f"{blocks_all}; covered by primitives {len(prim)}, by primitives and methods {len(both)} "
+              f"(written out passes {len(passed)}, new {len(row['covered_new'])}): {both}; gate {row['gate_passed']}; "
+              f"k-table {row['report_only_units_outside_at_most_k']}; names {row['names']}", flush=True)
+    NORM, GROUPS, LITERALS = 0, False, False
+    out = os.path.join(HERE, "runs", "vocab_methods.json")
+    json.dump(report, open(out, "w"), indent=1, ensure_ascii=False)
+    print(f"-> {out}")
+
+
+def cmd_units(args):
+    """5.11: statement units over the completed decompositions, no model. For each set and each configuration
+    (units alone; with (a); with (a) and (b)), the vocabulary over units, held-out coverage by membership, the
+    gate v2, and the written-out check: a covered problem's module, rebuilt from its units' actions, must pass the
+    problem's own check."""
+    global NORM, GROUPS, LITERALS
+    import tempfile
+    probs, cfg, tools = training_problems()
+    by = {p[1]: p for p in probs}
+    fold_of = folds(probs)
+    split = json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))
+    new = {p["pid"] for p in split["train"] if not p["used"]}
+    third = -(-len(fold_of) // 3)
+    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4"}
+    configs = [("units alone", False, False), ("with (a)", True, False), ("with (a) and (b)", True, True)]
+    NORM = 2
+    report = {}
+    for name, d in sets.items():
+        s1 = json.load(open(os.path.join(HERE, "runs", d, "stage1_completed.json")))
+        for cname, groups, literals in configs:
+            GROUPS, LITERALS = groups, literals
+            _GEN_CACHE.clear()
+            prepared = {p: units_of(r["kept"]["steps"]) for p, r in s1.items() if r["kept"]}
+            covered, near, inv, tot = [], {}, 0, 0
+            for f in range(FOLDS):
+                _, keep = vocabulary([u for p, u in prepared.items() if fold_of[p] != f])
+                for p, u in prepared.items():
+                    if fold_of[p] == f:
+                        off = fits(u, keep)
+                        tot += len(u)
+                        inv += len(u) - len(off)
+                        if off:
+                            near[p] = len(off)
+                        else:
+                            covered.append(p)
+            covered.sort()
+            written = {}
+            for p in covered:
+                bench, _, fam, problem, ad = by[p]
+                lines = [instantiate(*generalizations(u)[0])["template"][0] for u in prepared[p] if u["kind"] == "write"]
+                with tempfile.TemporaryDirectory() as w:
+                    v = os.path.join(w, "m.v")
+                    open(v, "w").write("\n".join(lines) + "\n")
+                    with tempfile.TemporaryDirectory() as w2:
+                        written[p] = ad.functional(problem, v, w2, tools, cfg["timeouts_s"])[0]
+            passed = [p for p in covered if written[p]]
+            row = {"decomposed": len(prepared), "units_in_vocabulary": f"{inv} of {tot}", "covered": covered,
+                   "covered_and_written_out_passes": passed, "covered_new": sorted(p for p in passed if p in new),
+                   "within_2_units": sorted(p for p, n in near.items() if n <= 2),
+                   "gate_passed": any(p in new for p in passed) and len(passed) >= third}
+            report[f"{name}, {cname}"] = row
+            print(f"{name:9s} {cname:17s}: units in vocabulary {row['units_in_vocabulary']:>12s}, covered {len(covered)} "
+                  f"(written out passes {len(passed)}, new {len(row['covered_new'])}): {covered}; "
+                  f"within 2: {len(row['within_2_units'])}; gate {row['gate_passed']}", flush=True)
+    NORM, GROUPS, LITERALS = 0, False, False
+    out = os.path.join(HERE, "runs", "vocab_units.json")
+    json.dump(report, open(out, "w"), indent=1, ensure_ascii=False)
+    print(f"-> {out}")
+
+
+def cmd_stage23v2(args):
+    """5.7's stages 2 and 3 v2, no model: the v2 decompositions merged with canonical names and list slots, and
+    held-out coverage by membership, with the gate v2: at least one of the 21 training problems the hand-written
+    domain cannot express, and at least a third of all 41."""
+    use_version(args.version)
+    probs, cfg, tools = training_problems()
+    name = "stage1_completed.json" if args.complete else "stage1.json"
+    s1 = json.load(open(os.path.join(STAGE1, name)))
+    split = json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))
+    new = {p["pid"] for p in split["train"] if not p["used"]}
+    fold_of = folds(probs)
+    prepared = {p: prepare(r["kept"]["steps"], True, True, args.exprs) for p, r in s1.items() if r["kept"]}
+    round_trip = sum(1 for x in prepared.values() for st in x for a, b in generalizations(st)[:1]
+                     if instantiate(a, b)["template"] != [line for line in
+                                                          expressed_lines(st)])
+    merged, keep = vocabulary(list(prepared.values()))
+    covered = membership(s1, fold_of, True, True, args.exprs)
+    n_cov, n_new = sum(covered.values()), sum(v for p, v in covered.items() if p in new)
+    third = -(-len(fold_of) // 3)                  # at least a third of 41, rounded up: 14
+    preds = collections.Counter(f[0] for steps in prepared.values() for s in steps for f in s["needs"])
+    report = {"decomposed": len(prepared), "of": len(s1), "steps_not_round_tripping": round_trip,
+              "stage2": {"steps": sum(len(x) for x in prepared.values()), "merged_actions": len(merged),
+                         "vocabulary": len(keep),
+                         "vocabulary_by_kind": dict(collections.Counter(merged[k]["action"]["kind"] for k in keep)),
+                         "used_once": sum(1 for e in merged.values() if len(e["problems"]) == 1),
+                         "steps_in_vocabulary": sum(1 for x in prepared.values() for s in x if not fits([s], keep)),
+                         "wholly_in_vocabulary": sorted(p for p, x in prepared.items() if not fits(x, keep)),
+                         "top_predicates": preds.most_common(15)},
+              "stage3": {"held_out_covered": n_cov, "held_out_covered_new": n_new,
+                         "covered": sorted(p for p, v in covered.items() if v),
+                         "hand_written_expresses": HAND_EXPRESSES, "third_of_all": third,
+                         "gate_passed": n_new >= 1 and n_cov >= third}}
+    out = os.path.join(HERE, "runs", f"vocab_stage23v2_{args.version}{'_completed' if args.complete else ''}"
+                                     f"{'_exprs' if args.exprs else ''}.json")
+    json.dump(report, open(out, "w"), indent=1, ensure_ascii=False)
+    print(json.dumps(report, indent=1, ensure_ascii=False))
+    print(f"-> {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -885,14 +1945,28 @@ def main():
     s.add_argument("action", choices=("build", "generate", "check"))
     s.add_argument("--only", help="comma-separated problem ids")
     s.add_argument("--version", choices=("v1", "v2"), default="v1", help="the prompt: v1 (5.6) or v2 (5.7)")
+    s.add_argument("--complete", action="store_true", help="check with facts completed (5.7, Amendment 1)")
     sub.add_parser("stage2", help="the decomposed steps merged into a vocabulary")
     s = sub.add_parser("stage3", help="held-out coverage by cross-validation, learned against hand-written")
     s.add_argument("action", choices=("build", "generate", "check"))
     s.add_argument("--only", help="comma-separated problem ids")
     sub.add_parser("stage0v2", help="5.7's canonical names and list slots, checked, and the v1 steps re-merged")
+    s = sub.add_parser("stage23v2", help="5.7's stages 2 and 3 v2 on stage-1 decompositions, and the gate v2")
+    s.add_argument("--version", choices=("v1", "v2", "v3", "v4"), default="v2")
+    s.add_argument("--complete", action="store_true", help="the decompositions checked with facts completed")
+    s.add_argument("--exprs", action="store_true", help="expression slots in the merge (5.7, Amendment 3)")
+    s = sub.add_parser("stage1seq", help="5.7, Amendment 2: stage 1 v3 (or 5.9's v4), in order, with a shared list of predicates")
+    s.add_argument("--dry-run", action="store_true", help="build the first request to generate, and stop")
+    s.add_argument("--version", choices=("v3", "v4"), default="v3")
+    sub.add_parser("methods", help="5.12: methods over statement units (stage 2b), no model")
+    sub.add_parser("units", help="5.11: statement units over the completed decompositions, no model")
+    sub.add_parser("eqmerge", help="5.10: equivalence-aware merging over the completed decompositions, no model")
+    s = sub.add_parser("stage1a", help="5.9: each training reference rewritten in one style, verified")
+    s.add_argument("action", choices=("build", "generate", "check"))
     args = ap.parse_args()
     {"stage0": cmd_stage0, "stage1": cmd_stage1, "stage2": cmd_stage2, "stage3": cmd_stage3,
-     "stage0v2": cmd_stage0v2}[args.cmd](args)
+     "stage0v2": cmd_stage0v2, "stage23v2": cmd_stage23v2, "stage1seq": cmd_stage1seq,
+     "stage1a": cmd_stage1a, "eqmerge": cmd_eqmerge, "units": cmd_units, "methods": cmd_methods}[args.cmd](args)
 
 
 if __name__ == "__main__":

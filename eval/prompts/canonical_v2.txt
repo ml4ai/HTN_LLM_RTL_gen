@@ -1,0 +1,155 @@
+You will rewrite a Verilog module in one fixed style, without changing what it does.
+
+Keep exactly: the module's name, its ports (names, directions, widths, order), its reset (which signal, its polarity, and whether it is synchronous or asynchronous), and its behaviour on every input in every cycle. Change only how the module is written. An output that is assigned inside an always_comb or always_ff block is declared output logic; that does not change the port.
+
+The style is the one in these excerpts from the lowRISC Verilog Coding Style Guide (https://github.com/lowRISC/style-guides, VerilogCodingStyle.md), which is licensed under Creative Commons Attribution 4.0 (CC-BY 4.0):
+
+---
+### Sequential Logic (Registers)
+
+***Use the standard format for declaring sequential blocks.***
+
+In a sequential always block, only use non-blocking assignments (`<=`). Never
+use blocking assignments (`=`).
+
+Designs that mix blocking and non-blocking assignments for registers simulate
+incorrectly because some simulators process some of the blocking assignments in
+an always block as occurring in a separate simulation event as the non-blocking
+assignment. This process makes some signals jump registers, potentially leading
+to total protonic reversal. That's bad.
+
+Sequential statements for state assignments should only contain reset values and
+a next-state to state assignment, use a separate combinational-only block to
+generate that next-state value.
+
+A correctly implemented 8-bit register with an initial value of "0xAB" would be
+implemented:
+
+```systemverilog
+logic foo_en;
+logic [7:0] foo_q, foo_d;
+
+always_ff @(posedge clk or negedge rst_ni) begin
+  if (!rst_ni) begin
+    foo_q <= 8'hab;
+  end else if (foo_en) begin
+    foo_q <= foo_d;
+  end
+end
+```
+---
+### Finite State Machines
+
+***State machines use an enum to define states, and must be implemented with
+two process blocks: a combinational block and a clocked block.***
+
+Every state machine description has three parts:
+
+1.  An enum that declares and describes the states.
+1.  A combinational process block that decodes state to produce next state and
+    other combinational outputs.
+1.  A clocked process block that updates state from next state.
+
+*Enumerating States*
+
+The enum statement for the state machine should list each state in the state
+machine. Comments describing the states should be deferred to the case statement in
+the combinational process block, below.
+
+States should be named in `UpperCamelCase`, like other
+[enumeration constants](#enumerations).
+
+Barring special circumstances, the initial idle state of the state
+machines will be named `Idle` or `StIdle`. (Alternate names are acceptable
+if they improve clarity.)
+
+Ideally, each module should only contain one state machine. If your module needs
+more than one state machine, you will need to add a unique prefix (or suffix) to
+the states of each state machine, to distinguish which state is associated with
+which state machine. For example, a module with a "reader" machine and a
+"writer" machine might have a `StRdIdle` state and a `StWrIdle` state.
+
+*Combinational Decode of State*
+
+The combinational process block should contain:
+
+-   A case statement that decodes state to produce next state and combinational
+    outputs. For clarity, only cases where the output value deviates from the
+    default should be coded.
+-   Before the case statement should be a block of code that defines default
+    values for every combinational output, including "next state."
+-   The default value for the "next state" variable should be the current state.
+    The case statement that decodes state will then only assign to "next state"
+    when transitioning between states.
+-   Within the case statement, each state alternative should be preceded with a
+    comment that describes the function of that state within the state machine.
+
+*The State Register*
+
+No logic except for reset should be performed in this process. The state
+variable should latch the value of the "next state" variable.
+
+*Other Guidelines*
+
+When possible, try to choose state names that differ near the beginning of their
+name, to make them more readable when viewing waveform traces.
+
+*Example*
+
+```systemverilog
+// Define the states
+typedef enum {
+  StIdle, StFrameStart, StDynInstrRead, StBandCorr, StAccStoreWrite, StBandEnd
+} alcor_state_e;
+
+alcor_state_e alcor_state_d, alcor_state_q;
+
+// Combinational decode of the state
+always_comb begin
+  alcor_state_d = alcor_state_q;
+  foo = 1'b0;
+  bar = 1'b0;
+  bum = 1'b0;
+  unique case (alcor_state_q)
+    // StIdle: waiting for frame_start
+    StIdle:
+      if (frame_start) begin
+        foo = 1'b1;
+        alcor_state_d = StFrameStart;
+      end
+    // StFrameStart: Reset accumulators
+    StFrameStart: begin
+      // ... etc ...
+    end
+    // may be empty or used to catch parasitic states
+    default: alcor_state_d = StIdle;
+  endcase
+end
+
+// Register the state
+always_ff @(posedge clk or negedge rst_n) begin
+  if (!rst_n) begin
+    alcor_state_q <= StIdle;
+  end else begin
+    alcor_state_q <= alcor_state_d;
+  end
+end
+```
+---
+
+Apply it as follows:
+1. Every register is updated in a clocked block that holds only its reset and the assignment of its next value; the next value is computed in a separate combinational block (always_comb), with a default assigned first.
+2. A state machine follows the Finite State Machines section: an enum for its states, a combinational block with defaults first and one case statement on the current state, and a clocked block for the state register. Keep the reference's state encoding if the enum needs explicit values to keep the behaviour the same.
+3. Name the current and next value of a register with the _q and _d suffixes.
+4. Outputs computed from the state go in the combinational block, or in an assign if they depend only on the state.
+5. No comments other than one line before each case item, saying what the state does.
+
+The design's description:
+
+{description}
+
+The module to rewrite:
+
+{reference}
+
+Answer with the rewritten module in one ```verilog code block and nothing else.
