@@ -164,6 +164,10 @@ cmake-build-debug
 /docs/LLM_RTL_code_generation.md
 /docs/HRL_notes.md
 
+# The report on LLM domain generation and its picture: kept in Box, not in the repository
+/docs/llm_domain_generation.md
+/docs/images/llm_domain_generation.png
+
 # Evaluation runs: generated samples and results, large and machine-specific
 eval/runs/
 
