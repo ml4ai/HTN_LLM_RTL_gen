@@ -240,20 +240,7 @@ class Problem:
             return self._menus[key]
         before = self.plan(done)
         state, lines = self.state(before), self.code(before) or []
-        by_type = collections.defaultdict(list)
-        for n, t in sorted(self.names.items()):
-            by_type[t].append(n)
-        candidates = []
-        for name, (kind, types) in sorted(self.known.items()):
-            pools = [by_type[t] if t != "object" else sorted(self.names) for t in types]
-            size = 1
-            for pool in pools:
-                size *= len(pool)
-            if size == 0 or size > 4000:
-                continue
-            for args in itertools.product(*pools):
-                if self.task_may_hold(state, name, args) if kind == "task" else self.holds(state, name, args):
-                    candidates.append((name, list(args)))
+        candidates = self.candidates(state)
         with ThreadPoolExecutor(8) as pool:
             plans = list(pool.map(lambda c: self.plan(list(done) + [c]), candidates))
         entries, seen = [], {}
@@ -360,6 +347,26 @@ class Problem:
         self._menus[key] = entries
         return entries
 
+    def candidates(self, state):
+        """Every step whose plain precondition could hold in `state`: each action or task with every choice of the
+        problem's names of the right types (at most 4,000 per step). The learned domain (learned_domain.py)
+        finds arguments by matching preconditions instead (HRL_notes.md 5.14)."""
+        by_type = collections.defaultdict(list)
+        for n, t in sorted(self.names.items()):
+            by_type[t].append(n)
+        candidates = []
+        for name, (kind, types) in sorted(self.known.items()):
+            pools = [by_type[t] if t != "object" else sorted(self.names) for t in types]
+            size = 1
+            for pool in pools:
+                size *= len(pool)
+            if size == 0 or size > 4000:
+                continue
+            for args in itertools.product(*pools):
+                if self.task_may_hold(state, name, args) if kind == "task" else self.holds(state, name, args):
+                    candidates.append((name, list(args)))
+        return candidates
+
     def fills(self, opener, entry):
         """Does `entry`, taken after `opener`, put code inside the block the
         opener began: new lines after the module so far, not only the
@@ -378,7 +385,7 @@ class Problem:
         counting it would bar every block for good."""
         unused = set(self.unused_facts(list(done)))
         declared = declared_names(self.code(self.plan(list(done))) or [])
-        for name in plan_to_verilog.DECLARES:
+        for name in getattr(self, "declares", plan_to_verilog.DECLARES):
             if name not in self.actions:
                 continue
             params, pre, _ = self.actions[name]

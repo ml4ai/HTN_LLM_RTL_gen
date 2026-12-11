@@ -1,0 +1,14 @@
+Below are the predicates of a planning domain for writing Verilog modules. The facts of a design are written with them, each fact a JSON list: [predicate, argument, ...]. For each predicate you are given its arity, facts that use it from several designs, and sentences from steps of those designs that needed such facts.
+
+Write a guide for a reader who has only a design's description in English and must write the design's facts. Give one entry for each predicate, in the order given, as a JSON object with these keys:
+
+  "name"       the predicate
+  "meaning"    what a fact with this predicate says about the design, in one sentence
+  "stated_by"  what in a description states such a fact; or "not stated: an implementation choice", if a description would not usually state it
+  "arguments"  how to write each argument, in order, in one sentence
+
+Answer with one JSON list of the entries, in a ```json block, and nothing else.
+
+PREDICATES
+
+{predicates}

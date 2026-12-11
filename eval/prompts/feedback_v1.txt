@@ -1,0 +1,13 @@
+{original}
+
+YOUR EARLIER ANSWER
+
+{reply}
+
+WHAT THE CHECK FOUND
+
+The steps of your earlier answer were rendered in order into one module, and checked. They did not pass:
+
+{findings}
+
+Write the corrected list of steps in full, in the same format as asked above. Keep what was right; change what the check found wrong. Answer with the JSON list only.

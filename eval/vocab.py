@@ -208,7 +208,7 @@ def key(action):
 # 5.10: equivalence-aware merging. Normal forms of a template, written once, about Verilog, not about any design.
 
 NTOK = re.compile(r"⟨[^⟩]*⟩|\d+'[sS]?[bBdDhHoO][0-9a-fA-F_xXzZ?]+|'[sS]?[bBdDhHoO]|[A-Za-z_][A-Za-z0-9_$]*|\$[A-Za-z_]\w*"
-                  r"|\d+|<=|>=|==|!=|===|!==|&&|\|\||<<|>>|\S")
+                  r"|\d+|===|!==|<=|>=|==|!=|&&|\|\||<<<|>>>|<<|>>|\S")   # longest operators first (5.14's fix)
 BINARY = {"&&", "||", "==", "!=", "===", "!==", "&", "|", "^", "<", ">", "<=", ">=", "+", "-", "*", "/", "%", "?", ":",
           "<<", ">>"}
 
@@ -386,7 +386,9 @@ def normal_tokens(lines, layer):
 
 def normal_key(action, layer):
     """5.10's key. Layer 1: tokens. Layer 2: slots renumbered by first appearance in the template, and only the facts
-    that bind a slot of the template, as a multiset of patterns. Layer 3: the equational theory first."""
+    that bind a slot of the template, as a multiset of patterns. Layer 3: the equational theory first. A decision,
+    which has no template, keeps all its facts, its slots numbered by first appearance in them (a correction, found
+    in building 5.14: before it, every decision had the same key)."""
     toks = normal_tokens(action["template"], layer)
     if layer < 2:
         return json.dumps([action["kind"], toks, action["needs"], action["adds"]])
@@ -398,6 +400,12 @@ def normal_key(action, layer):
             ren.setdefault(m.group(1), str(len(ren)))
             t = f"⟨s{ren[m.group(1)]}{m.group(2)}⟩"
         out.append(t)
+    if action["kind"] != "write":              # a decision writes no code: its facts are what it is (5.14's fix)
+        for f in action["needs"] + action["adds"]:
+            for a in f[1:]:
+                m = re.fullmatch(r"⟨s(\d+)⟩", a) if isinstance(a, str) else None
+                if m:
+                    ren.setdefault(m.group(1), str(len(ren)))
 
     def pat(f):
         args = []
@@ -1897,6 +1905,167 @@ def cmd_units(args):
     print(f"-> {out}")
 
 
+# ---------------------------------------------------------------------------
+# 5.7, Amendment 5: a feedback round for stage 1 (repair in training, 9.2 rule 12)
+
+FEEDBACK_PROMPT = os.path.join(PROMPTS, "feedback_v1.txt")
+OPENERS = ("begin", "case", "casez", "casex", "fork")
+CLOSERS = ("end", "endcase", "join")
+
+
+def block_trace(steps):
+    """The block depth after each writing step, and what is wrong with it: [(step index, name, depth)], message
+    or None. Depth counts begin/case/fork against end/endcase/join."""
+    depth, trace, msg = 0, [], None
+    for i, st in enumerate(steps):
+        if st["kind"] != "write":
+            continue
+        toks = ntokens(st["template"])
+        for t in toks:
+            depth += (t in OPENERS) - (t in CLOSERS)
+            if depth < 0 and msg is None:
+                msg = (f"Step {i + 1} ({st['name']}) closes a block when no block is open: "
+                       "it has one `end` or `endcase` too many, or an earlier step that should open a block does not.")
+        trace.append((i + 1, st["name"], depth))
+    if msg is None and depth > 0:
+        msg = f"After the last step, {depth} block(s) are still open: a step that should close one is missing."
+    return trace, msg
+
+
+def findings(reply, problem, ad, tools, cfg):
+    """(stage, the findings as text for the feedback prompt): what the check found, worked out by machinery: the
+    stage, the checker's message without file paths, the step that wrote each line a compiler error names, the
+    block depth step by step when blocks do not balance, and for a functional failure the first lines of the
+    problem's own check's report (a training reference's check, read in training only)."""
+    import tempfile
+    import checks
+    try:
+        steps = parse_steps(reply)
+    except ValueError as e:
+        return "parse", f"The answer could not be read as a list of steps: {e}"
+    if COMPLETE:
+        steps = complete(steps)
+    bad = unlisted(steps)
+    if bad:
+        return "unlisted", ("A step's lines use a design value that is not among that step's needs: "
+                            + "; ".join(str(b) for b in bad[:5]))
+    try:
+        verilog = render(steps)
+    except ValueError as e:
+        return "render", f"The steps could not be rendered: {e}"
+    owner = [i + 1 for i, st in enumerate(steps) for _ in st["template"]]
+    out = []
+    with tempfile.TemporaryDirectory() as w:
+        v = os.path.join(w, "steps.v")
+        open(v, "w").write(verilog)
+        ok, log = checks.syntax(v, w, tools, cfg["timeouts_s"])
+        if not ok:
+            stage = "syntax"
+            lines = [re.sub(r"\S*steps\.v:", "line ", x).strip() for x in log.strip().splitlines() if x.strip()][:12]
+            out.append("The module does not compile. The compiler says:\n" + "\n".join("  " + x for x in lines))
+            named = sorted({int(n) for n in re.findall(r"steps\.v:(\d+)", log)})
+            for n in named[:6]:
+                if 1 <= n <= len(owner):
+                    k = owner[n - 1]
+                    out.append(f"Line {n} (`{verilog.splitlines()[n - 1].strip()}`) is written by step {k} "
+                               f"({steps[k - 1]['name']}).")
+        else:
+            with tempfile.TemporaryDirectory() as w2:
+                passed, code, flog = ad.functional(problem, v, w2, tools, cfg["timeouts_s"])
+            if passed:
+                return "pass", ""
+            stage = "functional"
+            head = [x for x in (flog or "").strip().splitlines() if x.strip()][:15]
+            out.append(f"The module compiles but fails the design's own check (code {code}). Its report begins:\n"
+                       + "\n".join("  " + x[:160] for x in head))
+    trace, msg = block_trace(steps)
+    if msg:
+        out.append("The blocks do not balance. " + msg + " The block depth after each writing step:\n"
+                   + "\n".join(f"  step {i} {n}: depth {d}" for i, n, d in trace))
+    return stage, "\n\n".join(out)
+
+
+def cmd_stage1fb(args):
+    """5.7, Amendment 5: a second pass after stage 1 v3 over the problems with no passing sample, in the same
+    order. For each failing sample, in order, one feedback request (the original request with the current
+    predicate list, the failing reply, the check's findings); one seeded sample each, with the proposer's
+    configuration; each reply checked as a stage-1 sample, facts completed; the first that passes is kept and its
+    predicates join the list. One round. Writes eval/runs/vocab_stage1_v3fb/ (pass 1's rows, and pass 2's)."""
+    import rtl_eval
+    import shutil
+    import subprocess
+    global COMPLETE
+    use_version("v3")
+    COMPLETE = True
+    probs, cfg, tools = training_problems()
+    order = sorted(probs, key=lambda p: (p[2], p[0], p[1]))
+    pass1 = json.load(open(os.path.join(STAGE1, "stage1_completed.json")))
+    out_dir = os.path.join(HERE, "runs", "vocab_stage1_v3fb")
+    os.makedirs(out_dir, exist_ok=True)
+    out = os.path.join(out_dir, "stage1_completed.json")
+    rows = json.load(open(out)) if os.path.exists(out) else {p: dict(r, **{"pass": 1}) for p, r in pass1.items()}
+    entries = []
+    for bench, pid, fam, problem, ad in order:            # pass 1's predicate list, as it ended
+        if pass1[pid]["kept"]:
+            grow(entries, pass1[pid]["kept"]["steps"])
+    for bench, pid, fam, problem, ad in order:            # pass 2: the failed problems, in order
+        if pass1[pid]["kept"]:
+            continue
+        if rows[pid].get("pass2_done"):
+            if rows[pid]["kept"]:
+                grow(entries, rows[pid]["kept"]["steps"])
+            continue
+        d1 = os.path.join(STAGE1, bench, pid)
+        original = json.loads(request_body(problem, STAGE1_PROMPT, predicates=predicate_list(entries)))["user"]
+        jobs, fb = [], []
+        for t in pass1[pid]["tried"]:
+            i = t["sample"]
+            reply = open(os.path.join(d1, f"sample_{i:02d}.response.txt"), errors="replace").read()
+            stage, text = findings(reply, problem, ad, tools, cfg)
+            d = os.path.join(out_dir, bench, pid, f"feedback_{i:02d}")
+            os.makedirs(d, exist_ok=True)
+            body = json.dumps({"system": SYSTEM, "user": fill(open(FEEDBACK_PROMPT).read(), original=original,
+                                                              reply=reply.strip(), findings=text)}, indent=1)
+            req = os.path.join(d, "request.json")
+            if os.path.exists(req) and open(req).read() != body and os.path.exists(os.path.join(d, "gen.json")):
+                sys.exit(f"error: {req} would change, and its sample exists; move the run aside first")
+            open(req, "w").write(body)
+            fb.append({"sample": i, "found_at": stage, "dir": d})
+            g = os.path.join(d, "gen.json")
+            if not (os.path.exists(g) and json.load(open(g)).get("request_sha256") == rtl_eval.sha256_file(req)):
+                jobs.append({"request": req, "out_dir": d})
+        if args.dry_run:
+            print(f"--- {pid}: {len(fb)} feedback requests; the first one's findings:\n"
+                  + json.loads(open(os.path.join(fb[0]['dir'], 'request.json')).read())["user"].split("WHAT THE CHECK FOUND", 1)[1][:2500])
+            return
+        if jobs:
+            batch = os.path.join(out_dir, "batch.json")
+            json.dump(jobs, open(batch, "w"))
+            cmd = [os.path.join(ROOT, cfg["executor"]["binary"]), "--batch", batch, "--config",
+                   os.path.join(ROOT, PROPOSER), "--n", "1"]
+            if subprocess.run(cmd, stdout=subprocess.DEVNULL).returncode != 0:
+                sys.exit("error: the executor failed; rerun to resume")
+        tried, kept = [], None
+        for f in fb:
+            stage, detail, steps = check_sample(open(os.path.join(f["dir"], "sample_00.response.txt"),
+                                                     errors="replace").read(), problem, ad, tools, cfg)
+            tried.append({"feedback_on": f["sample"], "found_at": f["found_at"], "stage": stage, "detail": detail})
+            if stage == "pass":
+                kept = {"sample": f"feedback_{f['sample']:02d}", "steps": steps, "facts": problem_facts(steps)}
+                break
+        rows[pid] = dict(rows[pid], **{"pass2": tried, "pass2_done": True, "kept": kept, "pass": 2 if kept else None,
+                                       "predicates_listed_pass2": len(entries)})
+        if kept:
+            grow(entries, kept["steps"])
+        json.dump(rows, open(out, "w"), indent=1, ensure_ascii=False)
+        json.dump(entries, open(os.path.join(out_dir, "predicates.json"), "w"), indent=1)
+        print(f"  {bench:16s} {pid:36s} {'kept ' + kept['sample'] if kept else 'none passed':16s} "
+              f"{[t['stage'] for t in tried]}  predicates now {len(entries)}", flush=True)
+    n1 = sum(1 for p in pass1 if pass1[p]["kept"])
+    n2 = sum(1 for r in rows.values() if r["kept"])
+    print(f"pass 1 decomposed {n1} of {len(rows)}; with pass 2, {n2} -> {out}")
+
+
 def cmd_stage23v2(args):
     """5.7's stages 2 and 3 v2, no model: the v2 decompositions merged with canonical names and list slots, and
     held-out coverage by membership, with the gate v2: at least one of the 21 training problems the hand-written
@@ -1958,6 +2127,8 @@ def main():
     s = sub.add_parser("stage1seq", help="5.7, Amendment 2: stage 1 v3 (or 5.9's v4), in order, with a shared list of predicates")
     s.add_argument("--dry-run", action="store_true", help="build the first request to generate, and stop")
     s.add_argument("--version", choices=("v3", "v4"), default="v3")
+    fb = sub.add_parser("stage1fb", help="5.7 Amendment 5: a feedback round over stage 1 v3's failed problems")
+    fb.add_argument("--dry-run", action="store_true", help="write the first problem's requests and show its findings")
     sub.add_parser("methods", help="5.12: methods over statement units (stage 2b), no model")
     sub.add_parser("units", help="5.11: statement units over the completed decompositions, no model")
     sub.add_parser("eqmerge", help="5.10: equivalence-aware merging over the completed decompositions, no model")
@@ -1966,7 +2137,7 @@ def main():
     args = ap.parse_args()
     {"stage0": cmd_stage0, "stage1": cmd_stage1, "stage2": cmd_stage2, "stage3": cmd_stage3,
      "stage0v2": cmd_stage0v2, "stage23v2": cmd_stage23v2, "stage1seq": cmd_stage1seq,
-     "stage1a": cmd_stage1a, "eqmerge": cmd_eqmerge, "units": cmd_units, "methods": cmd_methods}[args.cmd](args)
+     "stage1a": cmd_stage1a, "eqmerge": cmd_eqmerge, "units": cmd_units, "methods": cmd_methods, "stage1fb": cmd_stage1fb}[args.cmd](args)
 
 
 if __name__ == "__main__":

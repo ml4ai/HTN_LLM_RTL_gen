@@ -1,0 +1,15 @@
+You write the facts of a hardware design from its description. A fact is a JSON list: [predicate, argument, ...], every argument a string. Use only the predicates below, with their arities. Write the facts the description states, using its names for the module and its ports; where the design needs a fact the description does not state, write it as the worked examples do.
+
+PREDICATES
+
+{predicates}
+
+WORKED EXAMPLES
+
+{examples}
+
+THE DESIGN
+
+{description}
+
+Write the design's facts as one JSON list of facts, in a ```json block, and nothing else.
