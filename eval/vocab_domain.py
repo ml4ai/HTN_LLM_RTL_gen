@@ -141,7 +141,8 @@ class Domain:
             template, needs, adds, _ = canon(a)
             n_params = len({m for f in needs + adds for x in f[1:] for m in re.findall(r"⟨s(\d+)⟩", str(x))}
                            | {m for line in template for m in re.findall(r"⟨s(\d+)", line)})
-            self.actions[name] = {"key": k, "kind": a["kind"], "template": template, "needs": needs,
+            t_slots = len({m for line in template for m in re.findall(r"⟨s(\d+)", line)})
+            self.actions[name] = {"key": k, "kind": a["kind"], "template": template, "needs": needs, "t_slots": t_slots,
                                   "adds": adds, "params": n_params, "problems": len(e["problems"]),
                                   "sentence": sents.most_common(1)[0][0] if sents else ""}
         self.by_key = {v["key"]: n for n, v in self.actions.items()}
@@ -164,6 +165,9 @@ class Domain:
             for f in a["needs"] + a["adds"]:
                 preds[self.pred(f[0], len(f) - 1)] = len(f) - 1
         preds["own_slot"] = preds["own_used"] = 1
+        for name, a in self.actions.items():
+            if a["kind"] != "write" and not a["adds"]:
+                preds[f"noted_{name}"] = a["params"]
         consts = sorted({x for a in self.actions.values() for f in a["adds"] for x in f[1:]
                          if not re.fullmatch(r"⟨s\d+⟩", str(x))})
         out = ["(define (domain learned_rtl)", "  (:requirements :negative-preconditions :hierarchy :typing)",
@@ -175,9 +179,16 @@ class Domain:
             out.append(f"    ({p_} " + " ".join(f"?x{i} - {TYPE}" for i in range(n)) + ")")
         out.append("  )")
         for name, a in self.actions.items():
+            if a["kind"] != "write" and not a["adds"]:
+                preds[f"noted_{name}"] = a["params"]
+        for name, a in self.actions.items():
             params = " ".join(f"?s{i} - {TYPE}" for i in range(a["params"]))
             pre = " ".join(self._atom(f) for f in a["needs"])
             eff = " ".join(self._atom(f) for f in a["adds"])
+            if a["kind"] != "write" and not a["adds"]:
+                # a decision that adds nothing notes that it was taken: on a menu it changes something, and the
+                # design facts it reads count as used (5.14, check 3)
+                eff = f"(noted_{name} " + " ".join(f"?s{i}" for i in range(a["params"])) + ")"
             out += [f"  (:action {name}", f"    :parameters ({params})",
                     f"    :precondition (and {pre})" if pre else "    :precondition (and )",
                     f"    :effect (and {eff})" if eff else "    :effect (and )", "  )"]
@@ -362,6 +373,175 @@ def fits_method(children, syms):
     return pre, full
 
 
+HEADER = re.compile(r"(always(_ff|_latch)?\b.*|always_comb|if\s*\(.*\)|else(\s+if\s*\(.*\))?|for\s*\(.*\)|while\s*\(.*\)|[^;:?]+\s*:)$")
+MODULE_ITEM_START = re.compile(r"(input|output|inout|reg|wire|logic|integer|genvar|parameter|localparam|typedef|assign|"
+                               r"always(_ff|_comb|_latch)?|initial|function|task)\b")
+
+
+def well_formed_units(lines):
+    """Could these statement units be the start of a module, as far as its structure goes? learn_steps.well_formed
+    for a domain whose steps write a header and its body apart (5.14, check 3): a header that governs one
+    statement (always @(...), if (...), else, else if (...), for (...), a case label) waits for it. Blocks nest;
+    a module has one header; module items stand only at module level, statements only under an always or initial;
+    a case label stands only directly inside a case, and nothing else does; an else follows an if-branch just
+    completed at the same level; endmodule comes with everything closed."""
+    stack = []                  # frames: (kind: begin | case | single, is it an if-branch)
+    may_else = [False]          # per level (len(stack)): may the next statement there be an else?
+    seen_module = False
+
+    deferred = [False]          # an if-branch just completed: is the next line its else?
+    prev = [""]
+
+    def completed():
+        """A statement or block has just completed at the current level: each one-statement header above it is
+        complete too, except that an if-branch waits to see whether an else follows."""
+        while stack and stack[-1][0] == "single":
+            _, is_if = stack.pop()
+            may_else.pop()
+            may_else[-1] = is_if
+            if is_if:
+                deferred[0] = True
+                return
+
+    def settle():
+        """The line after an if-branch is not its else: the if statement is complete, and so are the headers
+        above it."""
+        if deferred[0]:
+            deferred[0] = False
+            may_else[-1] = False
+            completed()
+            deferred[0] = False if not deferred[0] else deferred[0]
+    for line in lines:
+        t = re.sub(r"\s+", " ", line).strip()
+        if not t:
+            continue
+        if t.startswith(":") and prev[0].endswith("begin"):
+            prev[0] = t
+            if t == ":":
+                continue                                  # a named block, begin : name, as statement units cut it:
+            t = ":"                                       # "begin", ":", then the name glued to the next line
+            continue
+        if prev[0] == ":" and re.match(r"[A-Za-z_]\w*\s+\S", t):
+            t = t.split(None, 1)[1]                       # the block's name, glued to the next line
+        prev[0] = t
+        if deferred[0] and not re.match(r"(\S+\s*:\s*)?else\b", t):
+            while deferred[0]:
+                settle()
+        elif deferred[0]:
+            deferred[0] = False
+        if t == "endmodule":
+            if stack or not seen_module:
+                return False
+            continue
+        if t in ("end", "endcase"):
+            if not stack or stack[-1][0] != ("begin" if t == "end" else "case"):
+                return False
+            _, is_if = stack.pop()
+            may_else.pop()
+            may_else[-1] = is_if
+            if is_if:
+                deferred[0] = True                        # an if-branch's block: an else may follow
+            else:
+                completed()
+            continue
+        if t.startswith("module "):
+            if stack or seen_module:
+                return False
+            seen_module = True
+            continue
+        if not seen_module:
+            return False
+        item = bool(MODULE_ITEM_START.match(t)) or (not stack and re.match(
+            r"[A-Za-z_]\w*(\s*\[[^\]]*\])?\s+[A-Za-z_]\w*(\s*,\s*[A-Za-z_]\w*)*\s*;$", t) is not None
+            and not re.match(r"(if|else|case|for|while|begin|end)\b", t))   # a declaration of a user type
+        label = None if item else re.match(r"(default|[A-Za-z0-9_'⟨⟩ ,]+?)\s*:(?!=)\s*", t)
+        if label and re.match(r"(if|else|always|for|while)\b", t):
+            label = None
+        top = stack[-1][0] if stack else None
+        if top == "case" and not label:
+            return False                                  # inside a case, only case items
+        if label and top != "case":
+            return False
+        body = t[label.end():] if label else t
+        if item and stack:
+            return False                                  # a module item inside a block
+        if not item and not stack:
+            return False                                  # a statement outside any always or initial
+        is_else = re.match(r"else\b", body) is not None
+        is_if = re.match(r"(else\s+)?if\b", body) is not None
+        if is_else and not may_else[-1]:
+            return False
+        may_else[-1] = False
+        if label and not body:                            # a bare case label: a one-statement header
+            stack.append(("single", False))
+            may_else.append(False)
+            continue
+        if body == "begin" or body.endswith(" begin"):
+            stack.append(("begin", is_if))
+            may_else.append(False)
+            continue
+        if re.match(r"(unique\s+|priority\s+)?case[zx]?\s*\(", body):
+            stack.append(("case", False))
+            may_else.append(False)
+            continue
+        if not body.endswith(";"):
+            if re.match(r"(always(_ff|_latch)?\b|always_comb$|initial$|if\s*\(|else\b|for\s*\(|while\s*\()", body):
+                stack.append(("single", is_if))
+                may_else.append(False)
+                continue
+            return False
+        if body.startswith(("always", "initial")):
+            pass                                          # an always with its statement on one line
+        completed()
+    return True
+
+def no_repeat_units(lines):
+    """learn_steps.no_repeat for statement units: no statement repeats an earlier one of the same scope word for
+    word. A one-statement header (if (...), else, a case label, always @(...)) is not a statement, and opens a
+    scope of its own that its statement closes, so the same assignment under two branches is not a repeat."""
+    scopes = [set()]
+    singles = []                       # how many single-header scopes are open above each block scope
+    for line in lines:
+        t = re.sub(r"\s+", " ", line).strip()
+        if not t or t == "endmodule":
+            continue
+        if t in ("end", "endcase"):
+            if len(scopes) > 1:
+                scopes.pop()
+            while singles and singles[-1] == "single" and len(scopes) > 1:
+                singles.pop()
+                scopes.pop()
+            if singles:
+                singles.pop()
+            continue
+        body = re.sub(r"^(default|[A-Za-z0-9_'⟨⟩ ,]+?)\s*:(?!=)\s*", "", t) if not learn_steps.MODULE_ITEM.match(t) else t
+        if body == "begin" or body.endswith(" begin") or re.match(r"(unique\s+|priority\s+)?case[zx]?\s*\(", body):
+            scopes.append(set())
+            singles.append("block")
+            continue
+        if not t.endswith(";"):
+            if not learn_steps.MODULE_ITEM.match(t) or t.startswith("always"):
+                scopes.append(set())
+                singles.append("single")
+            continue
+        if len(scopes) > 1 and not learn_steps.MODULE_ITEM.match(t):
+            if t in scopes[-1]:
+                return False
+            scopes[-1].add(t)
+        while singles and singles[-1] == "single":
+            singles.pop()
+            scopes.pop()
+    return True
+
+
+def verilog2001(line):
+    """A line with SystemVerilog's block and type words as Verilog-2001 spells them, for learn_steps' rules."""
+    line = re.sub(r"\balways_comb\b", "always @(*)", line)
+    line = re.sub(r"\balways_(ff|latch)\b", "always", line)
+    line = re.sub(r"\b(unique|priority)\s+(?=case)", "", line)
+    return re.sub(r"\blogic\b", "reg", line)
+
+
 class LearnedProblem(learn_steps.Problem):
     """A training problem on the learned domain, for learn_steps' menus: the same interface as learn_steps.Problem,
     with the domain, the renderer and the sentences of 5.14, arguments found by matching preconditions, and the
@@ -428,7 +608,7 @@ class LearnedProblem(learn_steps.Problem):
             parts = pre[1:] if pre[:1] == ["and"] else ([pre] if pre else [])
             atoms = [q for q in parts if q and all(isinstance(x, str) for x in q)]
             seen = set()
-            for i, bind in enumerate(self._match({}, atoms, state)):
+            for i, bind in enumerate(self._ordered_match(atoms, state, self.dom.actions.get(name, {}).get("t_slots", 0))):
                 if i >= MAX_BINDINGS:
                     break
                 if not all(x in bind for x in params):
@@ -438,6 +618,42 @@ class LearnedProblem(learn_steps.Problem):
                     seen.add(args)
                     out.append((name, list(args)))
         return out
+
+    def _ordered_match(self, atoms, state, t_slots=0):
+        """Bindings matching every atom to a fact of `state`, as learn_steps' _match, except that atoms of one
+        pattern (the same predicate and constants, each with its own variables, such as one (port TopModule ?p)
+        per port a header lists) match facts in the order the problem lists them, each a later fact than the
+        one before: a list is written in the facts' order, once (5.14, check 3)."""
+        rank = {tuple(f): i for i, f in enumerate(self.facts)}
+        extra = sorted(f for f in state if f not in rank)
+        rank.update({f: len(self.facts) + i for i, f in enumerate(extra)})
+        first = lambda a: next((int(x[2:]) for x in a[1:] if re.fullmatch(r"\?s\d+", x)), 10 ** 6)
+        written = lambda a: any(int(x[2:]) < t_slots for x in a[1:] if re.fullmatch(r"\?s\d+", x))   # a list item
+        pattern = lambda a: (a[0],) + tuple("?" if x.startswith("?") else x for x in a[1:]) if written(a) else None
+        groups = collections.Counter(pattern(a) for a in atoms if written(a))
+        by_pred = collections.defaultdict(list)
+        for f in state:
+            by_pred[(f[0], len(f))].append(f)
+        for v in by_pred.values():
+            v.sort(key=lambda f: rank[f])
+
+        places = lambda a: tuple(sorted(int(x[2:]) for x in a[1:] if re.fullmatch(r"\?s\d+", x) and int(x[2:]) < t_slots)) \
+            or (10 ** 6,)
+        atoms = sorted(atoms, key=places)           # a list in the order its items are written in the line
+
+        def go(k, bind, last):
+            if k == len(atoms):
+                yield bind
+                return
+            a = atoms[k]
+            pat = pattern(a)
+            for f in by_pred.get((a[0], len(a)), []):
+                if pat is not None and groups[pat] > 1 and rank[f] <= last.get(pat, -1):
+                    continue
+                b = dict(bind)
+                if all(b.setdefault(x, v) == v if x.startswith("?") else x == v for x, v in zip(a[1:], f[1:])):
+                    yield from go(k + 1, b, {**last, pat: rank[f]} if pat is not None and groups[pat] > 1 else last)
+        yield from go(0, {}, {})
 
     def code(self, plan):
         import learn_steps as ls
@@ -449,8 +665,30 @@ class LearnedProblem(learn_steps.Problem):
             return None
         if lines and not lines[0].startswith("module "):
             return None
-        return lines if ls.well_formed(lines) and ls.declared_before_use(lines) and ls.one_driver(lines) \
-            and ls.no_repeat(lines) and ls.no_dead_assignment(lines) and ls.no_settled_branch(lines) else None
+        v = [verilog2001(x) for x in lines]               # the rules below know Verilog-2001's words
+        return lines if well_formed_units(lines) and ls.declared_before_use(v) and ls.one_driver(v) \
+            and no_repeat_units(lines) and ls.no_dead_assignment(v) and ls.no_settled_branch(v) else None
+
+    def unused_facts(self, done):
+        """Facts of the design no step has used (learn_steps' rule for closing the module). A fact counts as used
+        by a step as the learned units' needs were made (5.11): its precondition matched it, or every argument of
+        the fact that is not a number appears in a line the list has written. The statement of the model's own's
+        slots are not facts of the design."""
+        plan = self.plan(done) or []
+        used = set()
+        for name, args in plan:
+            params, pre, _ = self.actions[name]
+            bind = dict(zip(params, args))
+            for a in (pre[1:] if pre[:1] == ["and"] else ([pre] if pre else [])):
+                if a and all(isinstance(x, str) for x in a):
+                    used.add(tuple(bind.get(x, x) for x in a))
+        written = [set(vocab.ntokens([x])) for x in (self.code(plan) or [])]
+        text = {o: self.table.get(o, o) for o in self.table}
+        def appears(f):
+            names = [text.get(a, a) for a in f[1:] if vocab.numeric(text.get(a, a)) is None]
+            return names and any(all(n in toks or n.replace(" ", "") in "".join(toks) for n in names) for toks in written)
+        return [f for f in map(tuple, self.facts) if f[0] not in ("own_slot", "own_used")
+                and f not in used and not appears(f)]
 
     def menu(self, done, look_ahead=True):
         entries = learn_steps.Problem.menu(self, done, look_ahead)
@@ -544,9 +782,7 @@ def cmd_walk(args):
         for label, ms in (("no methods", None), ("methods", methods)):
             prob = problem_for(dom, dpath, p, s1, by, ms)
             inv = {v: k for k, v in prob.table.items()}
-            # a decision that records nothing does nothing in a plan; the menus leave such steps out
-            ground = [(n, [inv.get(x, x) for x in a]) for n, a in lst
-                      if not (dom.actions[n]["kind"] != "write" and not dom.actions[n]["adds"])]
+            ground = [(n, [inv.get(x, x) for x in a]) for n, a in lst]
             step, where = ls.walk(prob, ground)
             row = {"walks": step is None}
             if step is None:

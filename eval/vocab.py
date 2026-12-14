@@ -1416,7 +1416,8 @@ def cmd_eqmerge(args):
     split = json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))
     new = {p["pid"] for p in split["train"] if not p["used"]}
     third = -(-len(fold_of) // 3)
-    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4"}
+    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4",
+            "v3 + feedback": "vocab_stage1_v3fb"}                  # 5.7, Amendment 5
     report = {}
     for name, d in sets.items():
         s1 = json.load(open(os.path.join(HERE, "runs", d, "stage1_completed.json")))
@@ -1753,7 +1754,8 @@ def cmd_methods(args):
     split = json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))
     new = {p["pid"] for p in split["train"] if not p["used"]}
     third = -(-len(fold_of) // 3)
-    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4"}
+    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4",
+            "v3 + feedback": "vocab_stage1_v3fb"}                  # 5.7, Amendment 5
     NORM, GROUPS, LITERALS = 2, True, False
     _GEN_CACHE.clear()
     report = {}
@@ -1858,7 +1860,8 @@ def cmd_units(args):
     split = json.load(open(os.path.join(HERE, "splits", "benchmark_split.json")))
     new = {p["pid"] for p in split["train"] if not p["used"]}
     third = -(-len(fold_of) // 3)
-    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4"}
+    sets = {"v3": "vocab_stage1_v3", "v1": "vocab_stage1", "v2": "vocab_stage1_v2", "v4 (5.9)": "vocab_stage1_v4",
+            "v3 + feedback": "vocab_stage1_v3fb"}                  # 5.7, Amendment 5
     configs = [("units alone", False, False), ("with (a)", True, False), ("with (a) and (b)", True, True)]
     NORM = 2
     report = {}

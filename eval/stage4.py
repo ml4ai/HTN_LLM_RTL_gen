@@ -51,9 +51,11 @@ MAX_MAPPINGS = 50000                         # the renaming search is exact up t
 # The data: the training problems, their folds, and the reference decompositions' facts
 
 def load():
-    vocab.use_version("v3")
+    global SOURCE
+    SOURCE = os.environ.get("STAGE4_SOURCE", SOURCE)       # vocab_stage1_v3fb: 5.7, Amendment 5
     probs, cfg, tools = vocab.training_problems()
     fold_of = vocab.folds(probs)
+    vocab.use_version("v3")
     s1 = json.load(open(os.path.join(HERE, "runs", SOURCE, "stage1_completed.json")))
     return probs, cfg, fold_of, s1
 
@@ -507,6 +509,103 @@ def cmd_score(args):
     print(f"-> {out}")
 
 
+# ---------------------------------------------------------------------------
+# 5.13, Amendment 1: agreement by fact
+
+def vote_by_fact(translations, consts):
+    """(the voted fact set, the pivot's sample index), or (None, None) if nothing parsed. The pivot is the parsed
+    translation with the most facts matched across all the others, each under its best renaming onto it (ties by
+    sample number); every translation is renamed onto it (a free name with no counterpart keeps its own name); a
+    fact is kept if more than half of VOTES samples hold it, a sample that did not parse holding nothing."""
+    parsed = [(i, t) for i, t in enumerate(translations) if t is not None]
+    if not parsed:
+        return None, None
+    best, pivot = -1, None
+    maps = {}
+    for i, t in parsed:
+        total = 0
+        for j, u in parsed:
+            if j == i:
+                continue
+            m, sc = best_mapping(u, t, consts)
+            maps[(j, i)] = m
+            total += sc
+        if total > best:
+            best, pivot = total, i
+    t0 = translations[pivot]
+    count, order = collections.Counter(), []
+    for j, u in parsed:
+        renamed = u if j == pivot else rename(u, maps[(j, pivot)])
+        for f in {json.dumps(f) for f in renamed}:
+            count[f] += 1
+        for f in renamed:
+            k = json.dumps(f)
+            if k not in order:
+                order.append(k)
+    return [json.loads(k) for k in order if count[k] > VOTES // 2], pivot
+
+
+def cmd_vote(args):
+    """5.13, Amendment 1: the voted translation of each problem, in both conditions, scored as an agreed one;
+    with the per-sample means beside it. No model; writes eval/runs/stage4/summary_by_fact.json."""
+    import statistics
+    probs, cfg, fold_of, s1 = load()
+    consts = constants(s1)
+    report = {"conditions": {}}
+    for cond in CONDITIONS:
+        rows = {}
+        for bench, pid, fam, problem, ad in sorted(probs, key=lambda p: (p[2], p[0], p[1])):
+            d = os.path.join(RUN, cond, bench, pid)
+            ts = []
+            for i in range(VOTES):
+                try:
+                    ts.append(parse_facts(open(os.path.join(d, f"sample_{i:02d}.response.txt"), errors="replace").read()))
+                except (ValueError, json.JSONDecodeError, FileNotFoundError):
+                    ts.append(None)
+            voted, pivot = vote_by_fact(ts, consts)
+            row = {"family": fam, "parsed": sum(t is not None for t in ts), "pivot": pivot,
+                   "voted_size": len(voted or []), "voted": voted}
+            if voted is not None and s1.get(pid, {}).get("kept"):
+                steps = s1[pid]["kept"]["steps"]
+                row["design"] = score_translation(voted, design_facts(steps), needed_facts(steps), consts)
+                row["wide"] = score_translation(voted, wide_facts(steps), needed_facts(steps, wide=True), consts)
+                per = [score_translation(t, design_facts(steps), needed_facts(steps), consts) for t in ts if t is not None]
+                frac = lambda sc: (lambda a, b: a / max(1, b))(*map(int, sc["needed_present"].split(" of ")))
+                row["per_sample_needed_present_mean"] = round(statistics.mean(frac(x) for x in per), 3)
+                row["voted_needed_present"] = round(frac(row["design"]), 3)
+                row["voted_wide_needed_present"] = round(frac(row["wide"]), 3)
+            rows[pid] = row
+        dec = [p for p in rows if "design" in rows[p]]
+        tot = lambda key, sub: [tuple(map(int, rows[p][sub][key].split(" of "))) for p in dec]
+        agg = lambda pairs: f"{sum(a for a, _ in pairs)} of {sum(b for _, b in pairs)}"
+        kinds = collections.defaultdict(lambda: [0, 0])
+        for p in dec:
+            for k, v in rows[p]["design"]["by_kind"].items():
+                a, b = map(int, v.split(" of "))
+                kinds[k][0] += a
+                kinds[k][1] += b
+        summ = {"problems": len(rows), "empty_voted_sets": sum(r["voted_size"] == 0 for r in rows.values()),
+                "voted_size_median": statistics.median(r["voted_size"] for r in rows.values()),
+                "decomposed": len(dec),
+                "design_sufficient": sorted(p for p in dec if rows[p]["design"]["sufficient"]),
+                "design_exact": sorted(p for p in dec if rows[p]["design"]["exact"]),
+                "design_needed_present": agg(tot("needed_present", "design")),
+                "design_recall_by_kind": {k: f"{a} of {b}" for k, (a, b) in kinds.items()},
+                "design_precision": agg(tot("precision", "design")),
+                "wide_sufficient": sorted(p for p in dec if rows[p]["wide"]["sufficient"]),
+                "wide_exact": sorted(p for p in dec if rows[p]["wide"]["exact"]),
+                "wide_needed_present": agg(tot("needed_present", "wide")),
+                "per_sample_needed_present_mean_over_problems": round(statistics.mean(
+                    rows[p]["per_sample_needed_present_mean"] for p in dec), 3),
+                "voted_needed_present_mean_over_problems": round(statistics.mean(
+                    rows[p]["voted_needed_present"] for p in dec), 3)}
+        report["conditions"][cond] = {"summary": summ, "per_problem": rows}
+        print(f"{cond:9s}: {json.dumps(summ)}", flush=True)
+    out = os.path.join(RUN, "summary_by_fact.json" if SOURCE == "vocab_stage1_v3" else f"summary_by_fact_{SOURCE}.json")
+    json.dump(report, open(out, "w"), indent=1, ensure_ascii=False)
+    print(f"-> {out}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -515,8 +614,9 @@ def main():
     t = sub.add_parser("translate", help="the translation requests, then generate")
     t.add_argument("--dry-run", action="store_true")
     sub.add_parser("score", help="agreement and scoring, no model")
+    sub.add_parser("vote", help="5.13 Amendment 1: agreement by fact, no model")
     args = ap.parse_args()
-    {"build": cmd_build, "guides": cmd_guides, "translate": cmd_translate, "score": cmd_score}[args.cmd](args)
+    {"build": cmd_build, "guides": cmd_guides, "translate": cmd_translate, "score": cmd_score, "vote": cmd_vote}[args.cmd](args)
 
 
 if __name__ == "__main__":
