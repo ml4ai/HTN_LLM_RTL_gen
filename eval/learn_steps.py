@@ -284,7 +284,8 @@ class Problem:
         # than syntax: a rule about what the list can still finish (unusable).
         entries = [e for e in entries if not self.unusable(done, e)]
         count = collections.Counter(e["step"][0] for e in entries)
-        entries = [e for e in entries if count[e["step"][0]] <= (MAX_FREE if e["step"][0] in self.free else MAX_TIED)]
+        entries = [e for e in entries if count[e["step"][0]] <= (MAX_FREE if e["step"][0] in self.free
+                                                                 else getattr(self, "max_tied", MAX_TIED))]
         # Declarations first: no always block or assign is begun while a declaration
         # could still use a fact of the design no step has used, now or once
         # the decisions it needs are recorded. Once the

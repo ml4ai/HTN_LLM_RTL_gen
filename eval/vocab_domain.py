@@ -146,6 +146,15 @@ class Domain:
                                   "adds": adds, "params": n_params, "problems": len(e["problems"]),
                                   "sentence": sents.most_common(1)[0][0] if sents else ""}
         self.by_key = {v["key"]: n for n, v in self.actions.items()}
+        # values that recur across designs and are never what a fact is about (active_low, registered): 5.13's rule
+        seen, subject = collections.defaultdict(set), set()
+        for p in pids:
+            for f in vocab.problem_facts(s1[p]["kept"]["steps"]):
+                subject.add(str(f[1]) if len(f) > 1 else "")
+                for a in f[1:]:
+                    if isinstance(a, str) and NAME.fullmatch(a):
+                        seen[a].add(p)
+        self.constants = {a for a, ps in seen.items() if len(ps) >= 3 and a not in subject}
         self.text = self._hddl()
 
     def pred(self, name, arity):
@@ -329,6 +338,10 @@ def cmd_roundtrip(args):
 # The menus over the learned domain (5.14, items 5 and 8; checks 3 and 4)
 
 MAX_BINDINGS = 4000      # bindings tried per action, as learn_steps' type pools cap groundings
+MAX_NODES = 200000       # search nodes per action and state
+WALK_SECONDS = 900       # check 3: the time one problem's walk may take
+MAX_TIED_LEARNED = 400   # entries per action on a menu (learn_steps' MAX_TIED is 40): a learned transition is
+                         # tied to no transition fact, so an FSM's states and inputs give it hundreds (5.14, check 3)
 DECL_START = re.compile(r"\s*(input|output|inout|reg|wire|logic|integer|genvar|parameter|localparam|typedef)\b")
 OPENS_BLOCK = re.compile(r"(\bbegin|\bcase[zx]?\s*\(.*\)|^\s*module\b.*)\s*$")
 
@@ -534,6 +547,134 @@ def no_repeat_units(lines):
     return True
 
 
+def guarded_contexts(lines):
+    """For each statement, the tokens of the statement and of every header guarding it (an always, a case and its
+    label, an if or else and its condition, a begin's header): a fact is written when one statement and its guards
+    mention all its names together, as a transition does across its case label, its condition and its assignment
+    (5.14, check 3)."""
+    texts = explicit_blocks([re.sub(r"\s+", " ", x).strip() for x in lines if x.strip()])
+    stack, out = [], []                      # stack: the open headers' lines (begin blocks and singles)
+    for t in texts:
+        if t in ("end", "endcase", "endmodule"):
+            if stack:
+                stack.pop()
+            continue
+        if t.endswith("begin") or re.match(r"(unique\s+|priority\s+)?case[zx]?\s*\(", t):
+            stack.append(t)
+            continue
+        out.append(GuardedText(stack + [t]))
+    return out
+
+
+class GuardedText:
+    """A statement with its guards' lines: `name in it` asks whether a name (a token, or an expression's text) is
+    written in any of them."""
+
+    def __init__(self, lines):
+        self.toks = set(vocab.ntokens(lines))
+        self.text = " ".join("".join(x.split()) for x in lines)
+
+    def __contains__(self, name):
+        return name in self.toks or "".join(name.split()) in self.text
+
+
+def verilog2001_lines(lines):
+    """The lines as learn_steps' rules can read them (they predate SystemVerilog and unsized literals): each line
+    by verilog2001, literals as plain numbers, an enum's type declared as localparams and its variables as regs,
+    and a cast to the type dropped."""
+    types, out, ports = set(), [], set()
+    prev = ""
+    for line in lines:
+        t = verilog2001(line)
+        if t.strip() == ":" and prev.rstrip().endswith("begin"):
+            prev = ":"
+            out.append("")                                 # a named block, begin : name, cut by statement units
+            continue
+        if prev == ":" and re.match(r"\s*[A-Za-z_]\w*\s+\S", t):
+            t = t.strip().split(None, 1)[1]
+        prev = t
+        t = re.sub(r"\d*\s*'[sS]?[bBdDhHoO]\s*[0-9a-fA-FxXzZ_?]+", "0", t)    # sized and unsized based literals
+        t = re.sub(r"'[01xXzZ]\b", "0", t)                                    # fill literals: 'x, '0
+        m = re.match(r"\s*typedef\s+enum\b[^{]*\{([^}]*)\}\s*([A-Za-z_]\w*)\s*;", t)
+        if m:
+            names = [n.split("=")[0].strip() for n in m.group(1).split(",") if n.strip()]
+            types.add(m.group(2))
+            t = "localparam " + " , ".join(f"{n} = 0" for n in names) + " ;"
+        for ty in types:
+            t = re.sub(rf"^\s*{re.escape(ty)}\b", "reg", t)
+            t = re.sub(rf"\b{re.escape(ty)}\s*'\s*\(", "(", t)
+        pm = re.match(r"\s*(input|output|inout)\b(.*);", t)
+        if pm:
+            ports.update(n for n in re.findall(r"[A-Za-z_]\w*", re.sub(r"\[[^\]]*\]", " ", pm.group(2)))
+                         if n not in learn_steps.KEYWORDS)
+        wm = re.match(r"\s*wire\b(\s*\[[^\]]*\])?\s*([A-Za-z_][\w\s,]*);\s*$", t)
+        if wm and {n.strip() for n in wm.group(2).split(",")} <= ports:
+            t = ""                                        # output x; wire x;  (Verilog-2001 allows the net type)
+        wa = re.match(r"\s*wire\b(\s*\[[^\]]*\])?\s*([A-Za-z_]\w*)\s*=(.*)$", t)
+        if wa and wa.group(2) in ports:
+            t = f"assign {wa.group(2)} ={wa.group(3)}"    # output x; wire x = e;  is x's driver
+        out.append(t)
+    return explicit_blocks(out)
+
+
+def explicit_blocks(lines):
+    """The lines with each one-statement header (if, else, a case label, always, for) written out with begin ... end
+    around its statement, an else bound to the nearest if: learn_steps' rules read blocks by begin and end, and
+    would take a guarded statement for an unguarded one. A header still waiting for its statement is left as it
+    is, and "always @(...)" followed by "begin" is joined into one line, as the rules expect."""
+    texts = [re.sub(r"\s+", " ", x).strip() for x in lines if x.strip()]
+    pos = 0
+    out = []
+    opener = lambda t: t.endswith("begin") or re.match(r"(unique\s+|priority\s+)?case[zx]?\s*\(", t)
+
+    def header(t):
+        return not t.endswith(";") and not opener(t) and not t.startswith("module ") and t not in ("end", "endcase",
+                                                                                                    "endmodule") and (
+            re.match(r"(always|always_ff|always_latch|always_comb|initial|if|else|for|while)\b", t) or t.endswith(":"))
+
+    def stmt():
+        """Emit one statement starting at pos: a leaf, a block to its closer, or a header and its statement
+        (and, for an if, a following else)."""
+        nonlocal pos
+        t = texts[pos]
+        pos += 1
+        if opener(t):
+            out.append(t)
+            closer = "endcase" if not t.endswith("begin") else "end"
+            while pos < len(texts) and texts[pos] != closer:
+                if texts[pos] in ("end", "endcase"):
+                    break
+                stmt()
+            if pos < len(texts) and texts[pos] == closer:
+                out.append(closer)
+                pos += 1
+            return
+        if header(t):
+            if pos >= len(texts):
+                out.append(t)                         # waiting for its statement
+                return
+            if opener(texts[pos]):
+                out.append(t)
+                stmt()                                # its statement is a block: no wrapper
+            else:
+                out.append(t + " begin")
+                stmt()
+                out.append("end")
+            if re.match(r"(else\s+)?if\b", t) and pos < len(texts) and re.match(r"else\b", texts[pos]):
+                stmt()                                # the else of this if
+            return
+        out.append(t)
+    while pos < len(texts):
+        stmt()
+    merged = []                                       # "always @(*)" then "begin" as one line
+    for x in out:
+        if x == "begin" and merged and not merged[-1].endswith((";", "begin")) and merged[-1] not in ("end", "endcase"):
+            merged[-1] += " begin"
+        else:
+            merged.append(x)
+    return merged
+
+
 def verilog2001(line):
     """A line with SystemVerilog's block and type words as Verilog-2001 spells them, for learn_steps' rules."""
     line = re.sub(r"\balways_comb\b", "always @(*)", line)
@@ -571,6 +712,7 @@ class LearnedProblem(learn_steps.Problem):
         self.declares = tuple(n for n, a in dom.actions.items() if a["kind"] == "write"
                               and DECL_START.match(a["template"][0] if a["template"] else ""))
         self.block_methods = methods or {}
+        self.max_tied = MAX_TIED_LEARNED
         self.own, self.own_text = own, {}
 
     def says(self, name, args):
@@ -582,15 +724,19 @@ class LearnedProblem(learn_steps.Problem):
         in turn. What the planner gives (checked in the round trip, cmd_roundtrip), without a planner call."""
         key = tuple((n, tuple(a)) for n, a in steps)
         if key not in self._plans:
-            state, ok = {tuple(f) for f in self.facts}, True
+            state, ok, kept = {tuple(f) for f in self.facts}, True, []
             for name, args in steps:
                 if name not in self.actions or not self.holds(state, name, list(args)):
                     ok = False
                     break
                 params, _, effects = self.actions[name]
                 bind = dict(zip(params, args))
-                state |= {tuple(bind.get(x, x) for x in e) for e in effects}
-            self._plans[key] = [(n, list(a)) for n, a in steps] if ok else None
+                new = {tuple(bind.get(x, x) for x in e) for e in effects} - state
+                if self.dom.actions.get(name, {}).get("kind", "write") != "write" and not new:
+                    continue                          # a decision whose facts hold already does nothing
+                state |= new
+                kept.append((name, list(args)))
+            self._plans[key] = kept if ok else None
         return self._plans[key]
 
     def candidates(self, state):
@@ -608,7 +754,7 @@ class LearnedProblem(learn_steps.Problem):
             parts = pre[1:] if pre[:1] == ["and"] else ([pre] if pre else [])
             atoms = [q for q in parts if q and all(isinstance(x, str) for x in q)]
             seen = set()
-            for i, bind in enumerate(self._ordered_match(atoms, state, self.dom.actions.get(name, {}).get("t_slots", 0))):
+            for i, bind in enumerate(self._ordered_match(atoms, state, self.dom.actions.get(name, {}).get("t_slots", 0), name)):
                 if i >= MAX_BINDINGS:
                     break
                 if not all(x in bind for x in params):
@@ -619,7 +765,71 @@ class LearnedProblem(learn_steps.Problem):
                     out.append((name, list(args)))
         return out
 
-    def _ordered_match(self, atoms, state, t_slots=0):
+    def declaration_pending(self, done, state):
+        """learn_steps' rule (no always block or assign while a declaration could still use a design fact no step
+        has used), from the menu's own bounded candidates rather than every completion of every declaring action,
+        which explodes on a list of identical atoms (5.14, check 3): is there a declaring action, ready now, whose
+        precondition uses an unused fact and none of whose arguments is declared yet?"""
+        unused = set(self.unused_facts(list(done)))
+        if not unused:
+            return False
+        declared = learn_steps.declared_names(self.code(self.plan(list(done))) or [])
+        for name, args in self.candidates(state):
+            if name not in self.declares:
+                continue
+            params, pre, _ = self.actions[name]
+            bind = dict(zip(params, args))
+            atoms = [tuple(bind.get(x, x) for x in a) for a in (pre[1:] if pre[:1] == ["and"] else ([pre] if pre else []))
+                     if a and all(isinstance(x, str) for x in a)]
+            if any(a in unused for a in atoms) and not ({self.table.get(v, v) for v in args} & declared):
+                return True
+        return False
+
+    def _comma_slots(self, name):
+        """{slot: (list, item)} for the slots of an action's line that stand in a comma-separated list (a port list,
+        a parameter list), and {list: number of items}. A list is a run of items separated by commas at one
+        bracket depth, each item holding at least one slot."""
+        if not hasattr(self, "_commas"):
+            self._commas = {}
+        if name not in self._commas:
+            a = self.dom.actions.get(name)
+            where, sizes = {}, {}
+            if a and a["template"]:
+                toks = vocab.ntokens(a["template"])
+                depth, info = 0, []
+                for t in toks:
+                    if t in ")]}":
+                        depth -= 1
+                    m = re.fullmatch(r"⟨s(\d+)⟩", t)
+                    info.append((t, depth, int(m.group(1)) if m else None))
+                    if t in "([{":
+                        depth += 1
+                for d in sorted({x[1] for x in info}):
+                    # split the tokens at depth >= d into maximal runs at depth d, items separated by commas
+                    run, item, runs = [], [], []
+                    for t, e, k in info + [(";", -1, None)]:
+                        if e < d or (e == d and t not in "," and k is None and t in ";=?:" and False):
+                            if run or item:
+                                runs.append(run + [item])
+                            run, item = [], []
+                            continue
+                        if e == d and t == ",":
+                            run.append(item)
+                            item = []
+                        elif k is not None:
+                            item.append(k)
+                    for r in runs:
+                        items = [i for i in r if i]
+                        if len(r) >= 2 and len(items) == len(r):
+                            lid = len(sizes)
+                            sizes[lid] = len(items)
+                            for n_, i in enumerate(items):
+                                for k in i:
+                                    where.setdefault(k, (lid, n_))
+            self._commas[name] = (where, sizes)
+        return self._commas[name]
+
+    def _ordered_match(self, atoms, state, t_slots=0, name=None):
         """Bindings matching every atom to a fact of `state`, as learn_steps' _match, except that atoms of one
         pattern (the same predicate and constants, each with its own variables, such as one (port TopModule ?p)
         per port a header lists) match facts in the order the problem lists them, each a later fact than the
@@ -627,21 +837,33 @@ class LearnedProblem(learn_steps.Problem):
         rank = {tuple(f): i for i, f in enumerate(self.facts)}
         extra = sorted(f for f in state if f not in rank)
         rank.update({f: len(self.facts) + i for i, f in enumerate(extra)})
-        first = lambda a: next((int(x[2:]) for x in a[1:] if re.fullmatch(r"\?s\d+", x)), 10 ** 6)
-        written = lambda a: any(int(x[2:]) < t_slots for x in a[1:] if re.fullmatch(r"\?s\d+", x))   # a list item
-        pattern = lambda a: (a[0],) + tuple("?" if x.startswith("?") else x for x in a[1:]) if written(a) else None
-        groups = collections.Counter(pattern(a) for a in atoms if written(a))
+        where, sizes = self._comma_slots(name) if name else ({}, {})
+        item = lambda a: next((where[int(x[2:])] for x in a[1:] if re.fullmatch(r"\?s\d+", x) and int(x[2:]) in where), None)
+        plain = lambda a: (a[0],) + tuple("?" if x.startswith("?") else x for x in a[1:])
+        # a group of atoms of one pattern is a list when its atoms stand for distinct items of one comma-separated
+        # list, and for most of them (a header's ports; not facts that merely name some of a list's states)
+        members = collections.defaultdict(list)
+        for a in atoms:
+            members[plain(a)].append(a)
+        lists = {pat for pat, aa in members.items() if len(aa) > 1 and all(item(a) for a in aa)
+                 and len({item(a)[0] for a in aa}) == 1 and len({item(a) for a in aa}) == len(aa)
+                 and 2 * len(aa) > sizes[item(aa[0])[0]]}
+        pattern = lambda a: plain(a) if plain(a) in lists else None
+        groups = collections.Counter(pattern(a) for a in atoms if pattern(a) is not None)
         by_pred = collections.defaultdict(list)
         for f in state:
             by_pred[(f[0], len(f))].append(f)
         for v in by_pred.values():
             v.sort(key=lambda f: rank[f])
 
-        places = lambda a: tuple(sorted(int(x[2:]) for x in a[1:] if re.fullmatch(r"\?s\d+", x) and int(x[2:]) < t_slots)) \
-            or (10 ** 6,)
-        atoms = sorted(atoms, key=places)           # a list in the order its items are written in the line
+        atoms = sorted(atoms, key=lambda a: item(a)[1] if pattern(a) is not None else 10 ** 6)   # a list in its items' order
+
+        nodes = [0]
 
         def go(k, bind, last):
+            nodes[0] += 1
+            if nodes[0] > MAX_NODES:
+                return                                  # a budget, as the bindings have one
             if k == len(atoms):
                 yield bind
                 return
@@ -665,7 +887,7 @@ class LearnedProblem(learn_steps.Problem):
             return None
         if lines and not lines[0].startswith("module "):
             return None
-        v = [verilog2001(x) for x in lines]               # the rules below know Verilog-2001's words
+        v = verilog2001_lines(lines)                      # the rules below know Verilog-2001's words
         return lines if well_formed_units(lines) and ls.declared_before_use(v) and ls.one_driver(v) \
             and no_repeat_units(lines) and ls.no_dead_assignment(v) and ls.no_settled_branch(v) else None
 
@@ -682,11 +904,12 @@ class LearnedProblem(learn_steps.Problem):
             for a in (pre[1:] if pre[:1] == ["and"] else ([pre] if pre else [])):
                 if a and all(isinstance(x, str) for x in a):
                     used.add(tuple(bind.get(x, x) for x in a))
-        written = [set(vocab.ntokens([x])) for x in (self.code(plan) or [])]
+        written = guarded_contexts(self.code(plan) or [])
         text = {o: self.table.get(o, o) for o in self.table}
         def appears(f):
-            names = [text.get(a, a) for a in f[1:] if vocab.numeric(text.get(a, a)) is None]
-            return names and any(all(n in toks or n.replace(" ", "") in "".join(toks) for n in names) for toks in written)
+            names = [text.get(a, a) for a in f[1:] if vocab.numeric(text.get(a, a)) is None
+                     and text.get(a, a) not in self.dom.constants]
+            return names and any(all(n in ctx for n in names) for ctx in written)
         return [f for f in map(tuple, self.facts) if f[0] not in ("own_slot", "own_used")
                 and f not in used and not appears(f)]
 
@@ -759,6 +982,33 @@ class LearnedProblem(learn_steps.Problem):
         return any(fits_method(children + [sym], m)[0] for m in ms)
 
 
+def walk_equivalent(problem, steps):
+    """learn_steps.walk, except that a reference step counts as offered when the menu has an entry that writes the
+    same lines and adds the same facts: the menus keep one of several such entries (learn_steps.menu, "does
+    exactly what another does"), and two actions of the learned domain can write the same line. The walk goes on
+    with the reference's own step. Returns (None, menu sizes) or (the first step that is not, its index)."""
+    done, sizes = [], []
+    for k, step in enumerate(steps):
+        target = problem.plan(done + [step])
+        if target is not None and target == problem.plan(done):
+            done.append(step)                     # does nothing here, as menus leave out
+            continue
+        menu = problem.menu(done)
+        if target is None:
+            return step, k
+        before = problem.code(problem.plan(done)) or []
+        after = problem.code(target)
+        if after is None:
+            return step, k
+        state0 = problem.state(problem.plan(done))
+        want = (tuple(after[len(before):]), frozenset(problem.state(target) - state0))
+        if not any(e["plan"] == target or (tuple(e["adds"]), frozenset(map(tuple, e["facts"]))) == want for e in menu):
+            return step, k
+        sizes.append(len(menu))
+        done.append(step)
+    return None, sizes
+
+
 def problem_for(dom, dpath, pid, s1, by, methods=None, own=False):
     import stage4
     return LearnedProblem(dom, dpath, stage4.wide_facts(s1[pid]["kept"]["steps"]), pid,
@@ -783,7 +1033,22 @@ def cmd_walk(args):
             prob = problem_for(dom, dpath, p, s1, by, ms)
             inv = {v: k for k, v in prob.table.items()}
             ground = [(n, [inv.get(x, x) for x in a]) for n, a in lst]
-            step, where = ls.walk(prob, ground)
+            import signal
+
+            class TimedOut(Exception):
+                pass
+
+            def alarm(*_):
+                raise TimedOut()
+            signal.signal(signal.SIGALRM, alarm)
+            signal.alarm(WALK_SECONDS)
+            try:
+                step, where = walk_equivalent(prob, ground)
+                signal.alarm(0)
+            except TimedOut:
+                report.setdefault(p, {})[label] = {"walks": False, "timed_out": True}
+                print(f"  {p:36s} {label:10s} timed out after {WALK_SECONDS} s", flush=True)
+                continue
             row = {"walks": step is None}
             if step is None:
                 row["menu_sizes"] = {"max": max(where or [0]), "mean": round(sum(where) / max(1, len(where)), 1)}
