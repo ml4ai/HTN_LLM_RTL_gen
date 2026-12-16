@@ -1988,6 +1988,28 @@ def findings(reply, problem, ad, tools, cfg):
     return stage, "\n\n".join(out)
 
 
+def convention_breaks(steps):
+    """5.7, Amendment 6: the lines of a decomposition that break prompt v5's block conventions: a header (always,
+    if, else, a case label) that does not end in begin, or an end that shares its line or its step with anything
+    else. Measured, not enforced."""
+    out = []
+    for st in steps:
+        if st["kind"] != "write":
+            continue
+        lines = [re.sub(r"\s+", " ", x).strip() for x in st["template"]]
+        for t in lines:
+            header = re.match(r"(always\b|always_ff\b|always_comb\b|if\s*\(|else\b|[A-Za-z0-9_'\[\]: ]+?:\s*$|[A-Za-z0-9_']+\s*:\s*begin)", t)
+            if header and not t.endswith("begin") and not t.endswith(";") and not re.match(r"(default\s*)?:", t):
+                out.append(t)
+            elif re.match(r"(if\s*\(|else\b)", t) and t.endswith(";"):
+                out.append(t)                             # a branch without begin and end
+            elif re.match(r"end\b", t) and (t != "end" and not t.startswith("endcase") and not t.startswith("endmodule")):
+                out.append(t)                             # end shares its line (end else begin)
+            elif t == "end" and len(lines) > 1:
+                out.append(t)                             # end shares its step
+    return out
+
+
 def cmd_stage1fb(args):
     """5.7, Amendment 5: a second pass after stage 1 v3 over the problems with no passing sample, in the same
     order. For each failing sample, in order, one feedback request (the original request with the current
@@ -1998,12 +2020,12 @@ def cmd_stage1fb(args):
     import shutil
     import subprocess
     global COMPLETE
-    use_version("v3")
+    use_version(args.version)
     COMPLETE = True
     probs, cfg, tools = training_problems()
     order = sorted(probs, key=lambda p: (p[2], p[0], p[1]))
     pass1 = json.load(open(os.path.join(STAGE1, "stage1_completed.json")))
-    out_dir = os.path.join(HERE, "runs", "vocab_stage1_v3fb")
+    out_dir = os.path.join(HERE, "runs", f"vocab_stage1_{args.version}fb")
     os.makedirs(out_dir, exist_ok=True)
     out = os.path.join(out_dir, "stage1_completed.json")
     rows = json.load(open(out)) if os.path.exists(out) else {p: dict(r, **{"pass": 1}) for p, r in pass1.items()}
@@ -2129,9 +2151,10 @@ def main():
     s.add_argument("--exprs", action="store_true", help="expression slots in the merge (5.7, Amendment 3)")
     s = sub.add_parser("stage1seq", help="5.7, Amendment 2: stage 1 v3 (or 5.9's v4), in order, with a shared list of predicates")
     s.add_argument("--dry-run", action="store_true", help="build the first request to generate, and stop")
-    s.add_argument("--version", choices=("v3", "v4"), default="v3")
-    fb = sub.add_parser("stage1fb", help="5.7 Amendment 5: a feedback round over stage 1 v3's failed problems")
+    s.add_argument("--version", choices=("v3", "v4", "v5"), default="v3", help="v5: 5.7 Amendment 6's conventions")
+    fb = sub.add_parser("stage1fb", help="5.7 Amendment 5: a feedback round over stage 1's failed problems")
     fb.add_argument("--dry-run", action="store_true", help="write the first problem's requests and show its findings")
+    fb.add_argument("--version", choices=("v3", "v5"), default="v3", help="the stage-1 run it follows")
     sub.add_parser("methods", help="5.12: methods over statement units (stage 2b), no model")
     sub.add_parser("units", help="5.11: statement units over the completed decompositions, no model")
     sub.add_parser("eqmerge", help="5.10: equivalence-aware merging over the completed decompositions, no model")
