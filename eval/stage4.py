@@ -51,8 +51,12 @@ MAX_MAPPINGS = 50000                         # the renaming search is exact up t
 # The data: the training problems, their folds, and the reference decompositions' facts
 
 def load():
-    global SOURCE
+    global SOURCE, RUN
     SOURCE = os.environ.get("STAGE4_SOURCE", SOURCE)       # vocab_stage1_v3fb: 5.7, Amendment 5
+    # A run of its own when the guides and translations are made from another set's predicates (5.13 on v5):
+    # STAGE4_RUN names it; scoring another set against v3's translations keeps eval/runs/stage4.
+    if os.environ.get("STAGE4_RUN"):
+        RUN = os.path.join(HERE, "runs", os.environ["STAGE4_RUN"])
     probs, cfg, tools = vocab.training_problems()
     fold_of = vocab.folds(probs)
     vocab.use_version("v3")

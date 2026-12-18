@@ -38,9 +38,9 @@ sys.path.insert(0, os.path.join(ROOT, "rtl_designs"))
 import vocab  # noqa: E402
 import learn_steps  # noqa: E402
 
-SOURCE = "vocab_stage1_v3"
+SOURCE = os.environ.get("VOCAB_SOURCE", "vocab_stage1_v3")   # vocab_stage1_v5fb: 5.7, Amendment 6
 OWN = 5                                          # Amendment 4: the cap on statements of the model's own
-RUN = os.path.join(HERE, "runs", "vocab_domain")
+RUN = os.path.join(HERE, "runs", "vocab_domain" + ("" if SOURCE == "vocab_stage1_v3" else "_" + SOURCE.replace("vocab_stage1_", "")))
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9_]*$")
 TYPE = "obj"
 
@@ -562,6 +562,9 @@ def guarded_contexts(lines):
         if t.endswith("begin") or re.match(r"(unique\s+|priority\s+)?case[zx]?\s*\(", t):
             stack.append(t)
             continue
+        if not stack and not t.startswith("assign"):
+            continue                         # the module header and the declarations write no behaviour: a fact
+                                             # counts as written by them only through a precondition (check 4)
         out.append(GuardedText(stack + [t]))
     return out
 
@@ -1010,9 +1013,14 @@ def walk_equivalent(problem, steps):
 
 
 def problem_for(dom, dpath, pid, s1, by, methods=None, own=False):
+    """The problem of a reference decomposition, for check 3's walk: its wide facts (Amendment 1) that some
+    statement of the reference needs. A fact the decomposition lists but no line writes (the prompt asks for none,
+    and no check refuses one) would bar endmodule for good."""
     import stage4
-    return LearnedProblem(dom, dpath, stage4.wide_facts(s1[pid]["kept"]["steps"]), pid,
-                          by[pid][3].extra["spec"].strip(), methods, own)
+    steps = s1[pid]["kept"]["steps"]
+    need = {json.dumps(f) for f in stage4.needed_facts(steps, wide=True)}
+    facts = [f for f in stage4.wide_facts(steps) if json.dumps(f) in need]
+    return LearnedProblem(dom, dpath, facts, pid, by[pid][3].extra["spec"].strip(), methods, own)
 
 
 def cmd_walk(args):
@@ -1065,14 +1073,93 @@ def cmd_walk(args):
               ensure_ascii=False)
 
 
+RANDOM_LISTS = 20        # check 4: lists per problem
+RANDOM_SECONDS = 1800    # check 4: the time one problem's lists may take
+
+
+def cmd_random(args):
+    """5.14, check 4: the random-policy floor. For each problem whose reference list walks through the menus
+    (check 3), RANDOM_LISTS lists built by choosing uniformly from each menu (seeded by problem and list), with and
+    without the methods constraint, until a step writes endmodule, the menu is empty, or the list is three times
+    as long as the reference. A finished list is judged by the problem's own check. No model."""
+    import hashlib
+    import random
+    import signal
+    probs, cfg, tools, fold_of, s1, units = load()
+    by = {p[1]: p for p in probs}
+    walked = json.load(open(os.path.join(RUN, "walk.json")))["per_problem"]
+    dom = Domain(units, s1, min_problems=1)
+    dpath = os.path.join(RUN, "every_action.hddl")
+    open(dpath, "w").write(dom.text)
+    methods = learned_methods(units, dom, min_problems=1)
+    out_path = os.path.join(RUN, "random.json")
+    report = json.load(open(out_path)) if os.path.exists(out_path) else {}
+
+    class TimedOut(Exception):
+        pass
+
+    def alarm(*_):
+        raise TimedOut()
+    signal.signal(signal.SIGALRM, alarm)
+    for p in sorted(walked):
+        for label, ms in (("no methods", None), ("methods", methods)):
+            if not walked[p].get(label, {}).get("walks") or label in report.get(p, {}):
+                continue
+            bench, _, fam, problem, ad = by[p]
+            prob = problem_for(dom, dpath, p, s1, by, ms)
+            limit = 3 * len(units[p])
+            rows = []
+            signal.alarm(RANDOM_SECONDS)
+            try:
+                for r in range(RANDOM_LISTS):
+                    rng = random.Random(int(hashlib.sha256(f"{p}/{r}".encode()).hexdigest()[:12], 16))
+                    done, verdict = [], None
+                    while len(done) < limit:
+                        menu = prob.menu(done)
+                        if not menu:
+                            verdict = "nothing can be done"
+                            break
+                        e = menu[rng.randrange(len(menu))]
+                        done = done + [e["step"]]
+                        if e["closes"]:
+                            lines = prob.code(prob.plan(done))
+                            with tempfile.TemporaryDirectory() as w:
+                                v = os.path.join(w, "m.v")
+                                open(v, "w").write("\n".join(lines) + "\n")
+                                with tempfile.TemporaryDirectory() as w2:
+                                    ok = ad.functional(problem, v, w2, tools, cfg["timeouts_s"])[0]
+                            verdict = "pass" if ok else "fails its check"
+                            break
+                    rows.append({"list": r, "steps": len(done), "verdict": verdict or "too long"})
+                    prob._menus.clear()                   # a list's menus are not reused by the next: free them
+                    prob._plans = {(): []}
+                signal.alarm(0)
+            except TimedOut:
+                rows.append({"timed_out_after": len(rows)})
+            finally:
+                signal.alarm(0)
+            report.setdefault(p, {})[label] = rows
+            json.dump(report, open(out_path, "w"), indent=1)
+            c = collections.Counter(x.get("verdict", "timed out") for x in rows)
+            print(f"  {p:36s} {label:10s} {dict(c)}", flush=True)
+    summ = {}
+    for label in ("no methods", "methods"):
+        c = collections.Counter(x.get("verdict", "timed out") for p in report for x in report[p].get(label, []))
+        summ[label] = {"problems": sum(1 for p in report if label in report[p]), "lists": dict(c),
+                       "problems_with_a_passing_list": sorted(p for p in report if any(x.get("verdict") == "pass"
+                                                                                      for x in report[p].get(label, [])))}
+    print(json.dumps(summ))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
     r = sub.add_parser("roundtrip", help="5.14 checks 1 and 2")
     r.add_argument("--design-only", action="store_true", help="diagnosis: the design facts alone, as first agreed")
     sub.add_parser("walk", help="5.14 check 3")
+    sub.add_parser("random", help="5.14 check 4: the random-policy floor")
     args = ap.parse_args()
-    {"roundtrip": cmd_roundtrip, "walk": cmd_walk}[args.cmd](args)
+    {"roundtrip": cmd_roundtrip, "walk": cmd_walk, "random": cmd_random}[args.cmd](args)
 
 
 if __name__ == "__main__":
