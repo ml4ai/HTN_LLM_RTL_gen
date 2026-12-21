@@ -339,7 +339,8 @@ def cmd_roundtrip(args):
 
 MAX_BINDINGS = 4000      # bindings tried per action, as learn_steps' type pools cap groundings
 MAX_NODES = 200000       # search nodes per action and state
-WALK_SECONDS = 900       # check 3: the time one problem's walk may take
+WALK_SECONDS = 1800      # check 3: the time one problem's walk may take (doubled for the look-ahead)
+MAX_CACHED = 3000        # menus kept in a problem's cache before it is cleared
 MAX_TIED_LEARNED = 400   # entries per action on a menu (learn_steps' MAX_TIED is 40): a learned transition is
                          # tied to no transition fact, so an FSM's states and inputs give it hundreds (5.14, check 3)
 DECL_START = re.compile(r"\s*(input|output|inout|reg|wire|logic|integer|genvar|parameter|localparam|typedef)\b")
@@ -891,8 +892,31 @@ class LearnedProblem(learn_steps.Problem):
         if lines and not lines[0].startswith("module "):
             return None
         v = verilog2001_lines(lines)                      # the rules below know Verilog-2001's words
+        if not self.directions_agree(lines):
+            return None
         return lines if well_formed_units(lines) and ls.declared_before_use(v) and ls.one_driver(v) \
             and no_repeat_units(lines) and ls.no_dead_assignment(v) and ls.no_settled_branch(v) else None
+
+    def directions_agree(self, lines):
+        """Does no line declare a port with a direction the design's facts deny? A port the facts call an output
+        (output q) may not be declared input, and the other way round (check 4: a random list declared the output q
+        as input [3:0] q). The facts' predicates input, output and inout are the design's directions."""
+        if not hasattr(self, "_dirs"):
+            self._dirs = collections.defaultdict(set)
+            for f in self.facts:
+                if len(f) == 2 and f[0] in ("input", "output", "inout"):
+                    self._dirs[self.table.get(f[1], f[1])].add(f[0])
+        for line in lines:
+            m = re.match(r"\s*(input|output|inout)\b(.*?);?\s*$", line)
+            if not m:
+                continue
+            body = re.sub(r"\[[^\]]*\]", " ", m.group(2))
+            for n in re.findall(r"[A-Za-z_]\w*", body):
+                if n in learn_steps.KEYWORDS or n in ("wire", "reg", "logic", "signed"):
+                    continue
+                if self._dirs.get(n) and m.group(1) not in self._dirs[n]:
+                    return False
+        return True
 
     def unused_facts(self, done):
         """Facts of the design no step has used (learn_steps' rule for closing the module). A fact counts as used
@@ -917,10 +941,26 @@ class LearnedProblem(learn_steps.Problem):
                 and f not in used and not appears(f)]
 
     def menu(self, done, look_ahead=True):
+        if len(self._menus) > MAX_CACHED or len(self._plans) > 20 * MAX_CACHED:
+            self._menus.clear()                           # the look-ahead's menus would otherwise fill memory
+            self._plans = {(): []}
         entries = learn_steps.Problem.menu(self, done, look_ahead)
-        if not self.block_methods:
-            return entries
-        return [e for e in entries if self.method_allows(done, e)]
+        if self.block_methods:
+            # Methods narrow the menu where a learned method can continue the open block; where none can, the menu
+            # is as without methods, so that a list never stops on methods alone (check 4: random lists stalled in
+            # blocks no learned method continued).
+            narrowed = [e for e in entries if self.method_allows(done, e)]
+            entries = narrowed or entries
+        if look_ahead:
+            # A header or a block's opening (a line that ends in no ';' and closes nothing) is offered only if some
+            # entry can follow it, under the same rules and methods: otherwise the list could only stop there
+            # (check 4: random lists stalled after an if header no learned method continued).
+            def opens(e):
+                last = re.sub(r"\s+", " ", e["adds"][-1]).strip() if e["adds"] else ""
+                return last and not last.endswith(";") and last not in ("end", "endcase", "endmodule") \
+                    and not last.startswith("module ")
+            entries = [e for e in entries if not opens(e) or self.menu(list(done) + [e["step"]], look_ahead=False)]
+        return entries
 
     def _open_blocks(self, done):
         """The open blocks after `done`, innermost last: [header key, [children symbols]], from the write steps'
@@ -1074,7 +1114,7 @@ def cmd_walk(args):
 
 
 RANDOM_LISTS = 20        # check 4: lists per problem
-RANDOM_SECONDS = 1800    # check 4: the time one problem's lists may take
+RANDOM_SECONDS = 3600    # check 4: the time one problem's lists may take (doubled for the look-ahead)
 
 
 def cmd_random(args):
