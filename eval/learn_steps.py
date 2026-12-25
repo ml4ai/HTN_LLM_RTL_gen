@@ -278,7 +278,7 @@ class Problem:
         # And every register the code reads has a driver (undriven).
         entries = [e for e in entries if not e["closes"] or not (self.unused_facts(list(done) + [e["step"]])
                                                                   or self.unused_decisions(list(done) + [e["step"]])
-                                                                  or undriven(self.code(e["plan"])))]
+                                                                  or self.undriven_regs(self.code(e["plan"])))]
         # A decision is offered only if code here could use what it records:
         # otherwise the coverage rule above would bar endmodule for good. More
         # than syntax: a rule about what the list can still finish (unusable).
@@ -297,7 +297,8 @@ class Problem:
         if self.declaration_pending(done, state):
             # An `assign` too: later output terms are added to it, and each
             # names a state that must be declared before it (8.6.18).
-            entries = [e for e in entries if not any(x.strip().startswith(("always", "assign")) for x in e["adds"])]
+            held = getattr(self, "held_while_declaring", ("always", "assign"))
+            entries = [e for e in entries if not any(x.strip().startswith(held) for x in e["adds"])]
         if look_ahead:
             # A step that opens a block must leave something to put in it: an
             # opener after which nothing but the block's own closing can be
@@ -367,6 +368,10 @@ class Problem:
                 if self.task_may_hold(state, name, args) if kind == "task" else self.holds(state, name, args):
                     candidates.append((name, list(args)))
         return candidates
+
+    def undriven_regs(self, lines):
+        """undriven(lines); a domain may read its lines first (the learned domain's bit-select targets)."""
+        return undriven(lines)
 
     def fills(self, opener, entry):
         """Does `entry`, taken after `opener`, put code inside the block the

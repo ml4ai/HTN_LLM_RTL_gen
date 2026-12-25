@@ -582,6 +582,33 @@ class GuardedText:
         return name in self.toks or "".join(name.split()) in self.text
 
 
+def based_value(m):
+    """A based literal (4'b0001, 'd9, 8'hff) as its decimal value, for learn_steps' rules; one with x, z or ? as 0."""
+    base = {"b": 2, "o": 8, "d": 10, "h": 16}[m.group(1).lower()]
+    digits = m.group(2).replace("_", "")
+    if re.search(r"[xXzZ?]", digits):
+        return "0"
+    try:
+        return str(int(digits, base))
+    except ValueError:
+        return "0"
+
+
+def one_driver_lines(v):
+    """The lines for learn_steps.one_driver, with assignments to distinct bits of one vector (assign g [ 0 ] = ...;
+    assign g [ 1 ] = ...;) read as one driver of it: different bits are different drivers."""
+    out, seen = [], set()
+    for t in v:
+        m = re.match(r"\s*assign\s+([A-Za-z_]\w*)\s*\[\s*([^\]]+)\]\s*=", t)
+        if m:
+            if m.group(1) in seen and (m.group(1), m.group(2).strip()) not in seen:
+                seen.add((m.group(1), m.group(2).strip()))
+                continue
+            seen |= {m.group(1), (m.group(1), m.group(2).strip())}
+        out.append(t)
+    return out
+
+
 def verilog2001_lines(lines):
     """The lines as learn_steps' rules can read them (they predate SystemVerilog and unsized literals): each line
     by verilog2001, literals as plain numbers, an enum's type declared as localparams and its variables as regs,
@@ -597,7 +624,7 @@ def verilog2001_lines(lines):
         if prev == ":" and re.match(r"\s*[A-Za-z_]\w*\s+\S", t):
             t = t.strip().split(None, 1)[1]
         prev = t
-        t = re.sub(r"\d*\s*'[sS]?[bBdDhHoO]\s*[0-9a-fA-FxXzZ_?]+", "0", t)    # sized and unsized based literals
+        t = re.sub(r"\d*\s*'[sS]?([bBdDhHoO])\s*([0-9a-fA-FxXzZ_?]+)", based_value, t)   # based literals, by value
         t = re.sub(r"'[01xXzZ]\b", "0", t)                                    # fill literals: 'x, '0
         m = re.match(r"\s*typedef\s+enum\b[^{]*\{([^}]*)\}\s*([A-Za-z_]\w*)\s*;", t)
         if m:
@@ -607,6 +634,16 @@ def verilog2001_lines(lines):
         for ty in types:
             t = re.sub(rf"^\s*{re.escape(ty)}\b", "reg", t)
             t = re.sub(rf"\b{re.escape(ty)}\s*'\s*\(", "(", t)
+        # a register declared with an initial value: only the register is declared (reg [3:0] r0 = s1;)
+        t = re.sub(r"^(\s*(?:reg|integer|logic)\b[^=;]*?)\s*=[^;]*;", r"\1 ;", t)
+        # a loop variable declared in its for header (for (int i = 0; ...)) is declared there
+        fm = re.match(r"\s*for\s*\(\s*(?:int|integer|genvar)\s+([A-Za-z_]\w*)", t)
+        if fm:
+            out.append(f"reg {fm.group(1)} ;")
+            t = re.sub(r"\(\s*(?:int|integer|genvar)\s+", "( ", t, count=1)
+        lm = re.match(r"(\s*)for\s*\(([^;]*);([^;]*);([^)]*)\)(.*)$", t)
+        if lm:
+            t = f"{lm.group(1)}if ({lm.group(3)} ){lm.group(5)}"      # the rules read a for header as a guard
         pm = re.match(r"\s*(input|output|inout)\b(.*);", t)
         if pm:
             ports.update(n for n in re.findall(r"[A-Za-z_]\w*", re.sub(r"\[[^\]]*\]", " ", pm.group(2)))
@@ -717,6 +754,9 @@ class LearnedProblem(learn_steps.Problem):
                               and DECL_START.match(a["template"][0] if a["template"] else ""))
         self.block_methods = methods or {}
         self.max_tied = MAX_TIED_LEARNED
+        # a learned assign is complete when written, so only always blocks wait for pending declarations
+        # (learn_steps holds an assign back too, since the hand-written domain adds terms to it later)
+        self.held_while_declaring = ("always",)
         self.own, self.own_text = own, {}
 
     def says(self, name, args):
@@ -894,8 +934,14 @@ class LearnedProblem(learn_steps.Problem):
         v = verilog2001_lines(lines)                      # the rules below know Verilog-2001's words
         if not self.directions_agree(lines):
             return None
-        return lines if well_formed_units(lines) and ls.declared_before_use(v) and ls.one_driver(v) \
+        return lines if well_formed_units(lines) and ls.declared_before_use(v) and ls.one_driver(one_driver_lines(v)) \
             and no_repeat_units(lines) and ls.no_dead_assignment(v) and ls.no_settled_branch(v) else None
+
+    def undriven_regs(self, lines):
+        """learn_steps.undriven, with a bit- or part-select target (q [ i * 4 +: 4 ] <= 0;) read as an assignment
+        to its register: the hand-written templates never write one."""
+        return learn_steps.undriven([re.sub(r"^(\s*(?:assign\s+)?)([A-Za-z_]\w*)\s*\[[^\]]*\]\s*(<?=)(?!=)", r"\1\2 \3", x)
+                                     for x in (lines or [])])
 
     def directions_agree(self, lines):
         """Does no line declare a port with a direction the design's facts deny? A port the facts call an output
@@ -1025,9 +1071,18 @@ class LearnedProblem(learn_steps.Problem):
         return any(fits_method(children + [sym], m)[0] for m in ms)
 
 
+def unordered_lists(line):
+    """A line with the items of each parenthesized comma list sorted: a sensitivity list or a port list in another
+    order says the same (the menus offer a list in the facts' order; a reference may write another)."""
+    def sort(m):
+        items = [x.strip() for x in m.group(1).split(",")]
+        return "( " + " , ".join(sorted(items)) + " )" if len(items) > 1 else m.group(0)
+    return re.sub(r"\(\s*([^()]*?,[^()]*?)\s*\)", sort, re.sub(r"\s+", " ", line).strip())
+
+
 def walk_equivalent(problem, steps):
     """learn_steps.walk, except that a reference step counts as offered when the menu has an entry that writes the
-    same lines and adds the same facts: the menus keep one of several such entries (learn_steps.menu, "does
+    same lines (a comma list's items in any order) and adds the same facts: the menus keep one of several such entries (learn_steps.menu, "does
     exactly what another does"), and two actions of the learned domain can write the same line. The walk goes on
     with the reference's own step. Returns (None, menu sizes) or (the first step that is not, its index)."""
     done, sizes = [], []
@@ -1044,8 +1099,9 @@ def walk_equivalent(problem, steps):
         if after is None:
             return step, k
         state0 = problem.state(problem.plan(done))
-        want = (tuple(after[len(before):]), frozenset(problem.state(target) - state0))
-        if not any(e["plan"] == target or (tuple(e["adds"]), frozenset(map(tuple, e["facts"]))) == want for e in menu):
+        want = (tuple(map(unordered_lists, after[len(before):])), frozenset(problem.state(target) - state0))
+        if not any(e["plan"] == target or (tuple(map(unordered_lists, e["adds"])), frozenset(map(tuple, e["facts"]))) == want
+                   for e in menu):
             return step, k
         sizes.append(len(menu))
         done.append(step)
@@ -1083,7 +1139,7 @@ def cmd_walk(args):
             ground = [(n, [inv.get(x, x) for x in a]) for n, a in lst]
             import signal
 
-            class TimedOut(Exception):
+            class TimedOut(BaseException):    # not Exception: the menu code catches Exception, and would swallow it
                 pass
 
             def alarm(*_):
@@ -1135,7 +1191,7 @@ def cmd_random(args):
     out_path = os.path.join(RUN, "random.json")
     report = json.load(open(out_path)) if os.path.exists(out_path) else {}
 
-    class TimedOut(Exception):
+    class TimedOut(BaseException):    # not Exception: the menu code catches Exception, and would swallow it
         pass
 
     def alarm(*_):

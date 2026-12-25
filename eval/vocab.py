@@ -208,7 +208,7 @@ def key(action):
 # 5.10: equivalence-aware merging. Normal forms of a template, written once, about Verilog, not about any design.
 
 NTOK = re.compile(r"⟨[^⟩]*⟩|\d+'[sS]?[bBdDhHoO][0-9a-fA-F_xXzZ?]+|'[sS]?[bBdDhHoO]|[A-Za-z_][A-Za-z0-9_$]*|\$[A-Za-z_]\w*"
-                  r"|\d+|===|!==|<=|>=|==|!=|&&|\|\||<<<|>>>|<<|>>|\S")   # longest operators first (5.14's fix)
+                  r"|\d+|===|!==|<=|>=|==|!=|&&|\|\||<<<|>>>|<<|>>|\+\+|--|\+:|-:|\S")   # longest operators first (5.14's fixes)
 BINARY = {"&&", "||", "==", "!=", "===", "!==", "&", "|", "^", "<", ">", "<=", ">=", "+", "-", "*", "/", "%", "?", ":",
           "<<", ">>"}
 
