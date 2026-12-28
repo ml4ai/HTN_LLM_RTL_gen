@@ -244,7 +244,9 @@ class Domain:
         lines = []
         for name, args in plan:
             if name == "write_own_statement":
-                lines.append((own_text or {}).get(args[0], ""))
+                text = (own_text or {}).get(args[0])
+                if text:                                  # one not yet written (a menu's entry) renders nothing
+                    lines.append(text)
                 continue
             a = self.actions[name]
             if a["kind"] != "write":
@@ -376,7 +378,7 @@ def fits_method(children, syms):
             return False, False
         s_ = syms[j]
         rep, base = s_.endswith("+"), s_.rstrip("+")
-        if children[i] != base:
+        if children[i] not in (base, "own", "task:own"):   # a statement of the model's own stands for any child
             return False, False
         if rep:
             a = walk(i + 1, j)                       # another of the same
@@ -724,6 +726,89 @@ def verilog2001(line):
     return re.sub(r"\blogic\b", "reg", line)
 
 
+DECL_WORDS = {"input", "output", "inout", "wire", "reg", "logic", "signed", "unsigned", "integer", "var"}
+CASE_OPENER = re.compile(r"(unique\s+|priority\s+)?case[zx]?\s*\((.*)\)$")
+
+
+def declared(line, current=None):
+    """[(name, its width or None)] for a declaration (input/output/inout/reg/wire/logic ... ;) or an ANSI port
+    segment: the width from the range [a : b] with integer bounds, 1 with no range, None with any other range."""
+    t = re.sub(r"\s+", " ", line).strip().rstrip(";").strip()
+    if not re.match(r"(input|output|inout|reg|wire|logic)\b", t):
+        return [], current
+    m = re.search(r"\[\s*([^\]:]+?)\s*:\s*([^\]]+?)\s*\]", t.split("=")[0])
+    width = 1
+    if m:
+        try:
+            width = abs(int(m.group(1)) - int(m.group(2))) + 1
+        except ValueError:
+            width = None
+    body = re.sub(r"\[[^\]]*\]", " ", t.split("=")[0])
+    names = [n for n in re.findall(r"[A-Za-z_]\w*", body) if n not in DECL_WORDS]
+    return [(n, width) for n in names], width
+
+
+def no_redundant_nesting(lines):
+    """No if inside an open if on the same condition, and no case inside an open case on the same expression
+    (5.17, part 2b: lists nested case (state) in an arm of case (state) until the length limit)."""
+    stack, pending = [], None
+    for t in explicit_blocks(lines):
+        if t in ("end", "endcase", "endmodule"):
+            if stack:
+                stack.pop()
+            pending = None
+            continue
+        key = None
+        m = re.match(r"(?:else\s+)?if\s*\((.*)\)\s*(?:begin)?$", t)
+        if m:
+            key = ("if", re.sub(r"\s+", "", m.group(1)))
+        m = CASE_OPENER.match(t)
+        if m:
+            key = ("case", re.sub(r"\s+", "", m.group(2)))
+        if key and key in stack:
+            return False
+        if t.endswith("begin") or CASE_OPENER.match(t):
+            stack.append(key or pending)
+            pending = None
+        elif not t.endswith(";"):
+            pending = key
+        else:
+            pending = None
+    return True
+
+
+def unique_case_labels(lines):
+    """No case label twice in one case (5.17, part 2b: a list wrote A : and its arm again and again)."""
+    stack = []
+    for t in explicit_blocks(lines):
+        if t in ("end", "endcase", "endmodule"):
+            if stack:
+                stack.pop()
+            continue
+        if CASE_OPENER.match(t):
+            stack.append(set())
+            continue
+        m = re.match(r"(.+?)\s*:(?!=)\s*(begin)?$", t)
+        if m and stack and isinstance(stack[-1], set) and not MODULE_ITEM_START.match(t):
+            for label in (re.sub(r"\s+", "", x) for x in m.group(1).split(",")):
+                if label in stack[-1]:
+                    return False
+                stack[-1].add(label)
+        if t.endswith("begin"):
+            stack.append("begin")
+    return True
+
+
+def no_empty_blocks(lines):
+    """No begin closed by end, and no case closed by endcase, with nothing between (5.17, part 2b: lists opened if
+    after if and closed each empty)."""
+    texts = [re.sub(r"\s+", " ", x).strip() for x in lines if x.strip()]
+    for a, b in zip(texts, texts[1:]):
+        if (b == "end" and a.endswith("begin")) or (b == "endcase" and CASE_OPENER.match(a)):
+            return False
+    return True
+
+
 class LearnedProblem(learn_steps.Problem):
     """A training problem on the learned domain, for learn_steps' menus: the same interface as learn_steps.Problem,
     with the domain, the renderer and the sentences of 5.14, arguments found by matching preconditions, and the
@@ -932,7 +1017,9 @@ class LearnedProblem(learn_steps.Problem):
         if lines and not lines[0].startswith("module "):
             return None
         v = verilog2001_lines(lines)                      # the rules below know Verilog-2001's words
-        if not self.directions_agree(lines):
+        if not self.directions_agree(lines) or not self.facts_agree(lines):
+            return None
+        if not (no_redundant_nesting(lines) and unique_case_labels(lines) and no_empty_blocks(lines)):
             return None
         return lines if well_formed_units(lines) and ls.declared_before_use(v) and ls.one_driver(one_driver_lines(v)) \
             and no_repeat_units(lines) and ls.no_dead_assignment(v) and ls.no_settled_branch(v) else None
@@ -942,6 +1029,46 @@ class LearnedProblem(learn_steps.Problem):
         to its register: the hand-written templates never write one."""
         return learn_steps.undriven([re.sub(r"^(\s*(?:assign\s+)?)([A-Za-z_]\w*)\s*\[[^\]]*\]\s*(<?=)(?!=)", r"\1\2 \3", x)
                                      for x in (lines or [])])
+
+    def facts_agree(self, lines):
+        """Does the module header name every port of the design's facts, and does every declaration agree with the
+        width facts? A port or signal with (width x bitsN) is declared N bits wide (a range with integer bounds, or
+        none for 1). 5.17, part 2b: a header without the port k; output reg q ; for a 4-bit q."""
+        if not hasattr(self, "_ports"):
+            name = lambda o: self.table.get(o, o)
+            self._ports = {name(f[2]) for f in self.facts if f[0] == "port" and len(f) == 3}
+            self._widths = {}
+            for f in self.facts:
+                if f[0] == "width" and len(f) == 3:
+                    m = re.fullmatch(r"bits(\d+)", name(f[2]))
+                    if m:
+                        self._widths[name(f[1])] = int(m.group(1))
+        if not lines:
+            return True
+        head = re.sub(r"#\s*\(.*?\)\s*(?=\()", " ", lines[0])
+        segs = []
+        if "(" in head and head.rstrip().endswith(";"):
+            inner = head[head.index("(") + 1:head.rindex(")")]
+            names = {n for n in re.findall(r"[A-Za-z_]\w*", re.sub(r"\[[^\]]*\]", " ", inner)) if n not in DECL_WORDS}
+            if self._ports and names != self._ports:
+                return False
+            segs = [x.strip() for x in inner.split(",")]
+        width = None
+        for seg in segs:                                 # ANSI ports: a segment without a direction keeps the last
+            if re.match(r"(input|output|inout)\b", seg):
+                got, width = declared(seg)
+            elif width is not None and re.fullmatch(r"[A-Za-z_]\w*", seg):
+                got = [(seg, width)]
+            else:
+                got = []
+            for n, w in got:
+                if n in self._widths and w is not None and w != self._widths[n]:
+                    return False
+        for line in lines[1:]:
+            for n, w in declared(line)[0]:
+                if n in self._widths and w is not None and w != self._widths[n]:
+                    return False
+        return True
 
     def directions_agree(self, lines):
         """Does no line declare a port with a direction the design's facts deny? A port the facts call an output
@@ -1014,6 +1141,11 @@ class LearnedProblem(learn_steps.Problem):
         plan = self.plan(done) or []
         stack, keys = [], []
         for name, args in plan:
+            if name == "write_own_statement":         # a statement of the model's own: a child of any kind
+                line = (self.own_text or {}).get(args[0], "")
+                if line:
+                    self._add_child(stack, "own", line)
+                continue
             a = self.dom.actions.get(name)
             if a is None or a["kind"] != "write":
                 continue
